@@ -1,0 +1,54 @@
+{
+  "name": "virallens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,worker,web \"tsx watch apps/api/src/server.ts\" \"tsx watch apps/worker/src/worker.ts\" \"npm run dev -w apps/web\"",
+    "build": "tsc --noEmit && npm run build -w apps/web",
+    "typecheck": "tsc --noEmit && npm run typecheck -w apps/web",
+    "test": "tsx --test tests/*.test.ts",
+    "test:integration": "tsx scripts/prepare-test-db.ts && tsx --test tests/integration/*.test.ts",
+    "start:api": "tsx apps/api/src/server.ts",
+    "start:worker": "tsx apps/worker/src/worker.ts",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "lint": "eslint apps packages scripts tests",
+    "format": "prettier --write apps packages scripts tests",
+    "test:e2e": "playwright test",
+    "eval": "tsx scripts/prepare-test-db.ts && tsx scripts/evaluate.ts"
+  },
+  "dependencies": {
+    "argon2": "^0.44.0",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^17.2.3",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.2.1",
+    "helmet": "^8.1.0",
+    "multer": "^2.0.2",
+    "pdfjs-dist": "6.2.108",
+    "pg": "^8.16.3",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.56.1",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.5",
+    "@types/multer": "^2.0.0",
+    "@types/node": "^24.10.0",
+    "@types/pg": "^8.15.6",
+    "@types/supertest": "^6.0.3",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.1",
+    "pdf-lib": "^1.17.1",
+    "prettier": "^3.6.2",
+    "supertest": "^7.1.4",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.4"
+  }
+}

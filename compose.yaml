@@ -1,0 +1,70 @@
+name: virallens
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: virallens
+      POSTGRES_PASSWORD: local-development
+      POSTGRES_DB: virallens
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U virallens"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  ollama:
+    image: ollama/ollama@sha256:a6149234667efc71d37766d61c1a16f24c33e4cd7a0bf4125c44a7e47e2419c4
+    environment:
+      {
+        OLLAMA_NO_CLOUD: "1",
+        OLLAMA_NUM_PARALLEL: "1",
+        OLLAMA_MAX_LOADED_MODELS: "1",
+      }
+    volumes: ["models:/root/.ollama"]
+  models:
+    image: ollama/ollama@sha256:a6149234667efc71d37766d61c1a16f24c33e4cd7a0bf4125c44a7e47e2419c4
+    environment: { OLLAMA_HOST: "http://ollama:11434" }
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      [
+        "set -e; until ollama list >/dev/null 2>&1; do sleep 2; done; if ! ollama show llama3.2:3b >/dev/null 2>&1; then ollama pull llama3.2:3b; fi; if ! ollama show nomic-embed-text >/dev/null 2>&1; then ollama pull nomic-embed-text; fi",
+      ]
+    depends_on: [ollama]
+  migrate:
+    build: .
+    command: ["npm", "run", "db:migrate"]
+    environment: &api-env
+      DATABASE_URL: postgres://virallens:local-development@db:5432/virallens
+      APP_ORIGIN: http://localhost:3000
+      OLLAMA_URL: http://ollama:11434
+      AI_MODE: ollama
+      NODE_ENV: development
+    depends_on:
+      db: { condition: service_healthy }
+  api:
+    build: .
+    command: ["npm", "run", "start:api"]
+    environment: *api-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      ollama: { condition: service_started }
+    restart: unless-stopped
+  worker:
+    build: .
+    command: ["npm", "run", "start:worker"]
+    environment: *api-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      ollama: { condition: service_started }
+    restart: unless-stopped
+  web:
+    build: .
+    command: ["npm", "run", "start", "-w", "apps/web"]
+    environment:
+      { API_INTERNAL_URL: "http://api:4000", NEXT_TELEMETRY_DISABLED: "1" }
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [api, worker]
+volumes:
+  database:
+  models:
