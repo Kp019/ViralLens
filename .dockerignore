@@ -1,0 +1,16 @@
+.git
+**/.git
+node_modules
+**/node_modules
+.next
+**/.next
+output
+tmp
+test-results
+playwright-report
+coverage
+.env
+.env.*
+task.pdf
+*.log
+.DS_Store
