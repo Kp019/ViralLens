@@ -1,0 +1,656 @@
+{
+  "date": "2026-12-10T08:02:53.419Z",
+  "model": "llama3.2:3b",
+  "note": "Synthetic smoke evaluation, not an unseen real-world benchmark. Expected-term checks do not establish complete semantic support.",
+  "results": [
+    {
+      "document": "Cancellation policy.pdf",
+      "question": "How many days of cancellation notice are required?",
+      "expected": "30",
+      "pass": true,
+      "milliseconds": 7516,
+      "answer": {
+        "text": "At least 30 days of written notice are required for cancellation. [1]",
+        "citations": [
+          {
+            "id": "bc7648e5-1207-44ed-869b-7eb3de41e3d9",
+            "documentId": "1f144630-933d-4891-8409-5584194383d5",
+            "name": "Cancellation policy.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Cancellation policy\nCustomers must provide 30 days of written notice.\nRefund requests must arrive within 14 days of purchase.\nThe cancellation fee is 25 dollars.\nSupport is available Monday through Friday."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Cancellation policy.pdf",
+      "question": "What is the refund request deadline?",
+      "expected": "14",
+      "pass": true,
+      "milliseconds": 7488,
+      "answer": {
+        "text": "Refund requests must arrive within 14 days of purchase. [1]",
+        "citations": [
+          {
+            "id": "bc7648e5-1207-44ed-869b-7eb3de41e3d9",
+            "documentId": "1f144630-933d-4891-8409-5584194383d5",
+            "name": "Cancellation policy.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Cancellation policy\nCustomers must provide 30 days of written notice.\nRefund requests must arrive within 14 days of purchase.\nThe cancellation fee is 25 dollars.\nSupport is available Monday through Friday."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Cancellation policy.pdf",
+      "question": "What is the cancellation fee?",
+      "expected": "25",
+      "pass": true,
+      "milliseconds": 6871,
+      "answer": {
+        "text": "The cancellation fee is $25. [1]",
+        "citations": [
+          {
+            "id": "bc7648e5-1207-44ed-869b-7eb3de41e3d9",
+            "documentId": "1f144630-933d-4891-8409-5584194383d5",
+            "name": "Cancellation policy.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Cancellation policy\nCustomers must provide 30 days of written notice.\nRefund requests must arrive within 14 days of purchase.\nThe cancellation fee is 25 dollars.\nSupport is available Monday through Friday."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Cancellation policy.pdf",
+      "question": "When is support available?",
+      "expected": "Monday",
+      "pass": true,
+      "milliseconds": 8691,
+      "answer": {
+        "text": "Support is available Monday through Friday. [1]",
+        "citations": [
+          {
+            "id": "bc7648e5-1207-44ed-869b-7eb3de41e3d9",
+            "documentId": "1f144630-933d-4891-8409-5584194383d5",
+            "name": "Cancellation policy.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Cancellation policy\nCustomers must provide 30 days of written notice.\nRefund requests must arrive within 14 days of purchase.\nThe cancellation fee is 25 dollars.\nSupport is available Monday through Friday."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Cancellation policy.pdf",
+      "question": "What kind of cancellation notice is required?",
+      "expected": "written",
+      "pass": true,
+      "milliseconds": 9785,
+      "answer": {
+        "text": "A written notice of 30 days is required for cancellation. [1]",
+        "citations": [
+          {
+            "id": "bc7648e5-1207-44ed-869b-7eb3de41e3d9",
+            "documentId": "1f144630-933d-4891-8409-5584194383d5",
+            "name": "Cancellation policy.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Cancellation policy\nCustomers must provide 30 days of written notice.\nRefund requests must arrive within 14 days of purchase.\nThe cancellation fee is 25 dollars.\nSupport is available Monday through Friday."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Workplace manual.pdf",
+      "question": "How many remote work days are allowed each week?",
+      "expected": "3",
+      "pass": true,
+      "milliseconds": 8744,
+      "answer": {
+        "text": "Remote work days are allowed 3 times a week. [1]",
+        "citations": [
+          {
+            "id": "0da8a46b-f9ae-4487-be82-28c434507ec6",
+            "documentId": "94b29d79-b5d0-4917-b199-19c811ea9611",
+            "name": "Workplace manual.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Workplace manual\nEmployees may work remotely 3 days each week.\nAnnual leave allowance is 22 days.\nExpense reports must be submitted within 10 days.\nThe equipment budget is 500 dollars per employee."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Workplace manual.pdf",
+      "question": "How many annual leave days are available?",
+      "expected": "22",
+      "pass": true,
+      "milliseconds": 8550,
+      "answer": {
+        "text": "There are 22 annual leave days available. [1]",
+        "citations": [
+          {
+            "id": "0da8a46b-f9ae-4487-be82-28c434507ec6",
+            "documentId": "94b29d79-b5d0-4917-b199-19c811ea9611",
+            "name": "Workplace manual.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Workplace manual\nEmployees may work remotely 3 days each week.\nAnnual leave allowance is 22 days.\nExpense reports must be submitted within 10 days.\nThe equipment budget is 500 dollars per employee."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Workplace manual.pdf",
+      "question": "When must expense reports be submitted?",
+      "expected": "10",
+      "pass": true,
+      "milliseconds": 7500,
+      "answer": {
+        "text": "Expense reports must be submitted within 10 days. [1]",
+        "citations": [
+          {
+            "id": "0da8a46b-f9ae-4487-be82-28c434507ec6",
+            "documentId": "94b29d79-b5d0-4917-b199-19c811ea9611",
+            "name": "Workplace manual.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Workplace manual\nEmployees may work remotely 3 days each week.\nAnnual leave allowance is 22 days.\nExpense reports must be submitted within 10 days.\nThe equipment budget is 500 dollars per employee."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Workplace manual.pdf",
+      "question": "What is the equipment budget?",
+      "expected": "500",
+      "pass": true,
+      "milliseconds": 7144,
+      "answer": {
+        "text": "The equipment budget is $500 per employee. [1]",
+        "citations": [
+          {
+            "id": "0da8a46b-f9ae-4487-be82-28c434507ec6",
+            "documentId": "94b29d79-b5d0-4917-b199-19c811ea9611",
+            "name": "Workplace manual.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Workplace manual\nEmployees may work remotely 3 days each week.\nAnnual leave allowance is 22 days.\nExpense reports must be submitted within 10 days.\nThe equipment budget is 500 dollars per employee."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Workplace manual.pdf",
+      "question": "Is the equipment budget per employee?",
+      "expected": "employee",
+      "pass": true,
+      "milliseconds": 7250,
+      "answer": {
+        "text": "The equipment budget is $500 per employee. [1]",
+        "citations": [
+          {
+            "id": "0da8a46b-f9ae-4487-be82-28c434507ec6",
+            "documentId": "94b29d79-b5d0-4917-b199-19c811ea9611",
+            "name": "Workplace manual.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Workplace manual\nEmployees may work remotely 3 days each week.\nAnnual leave allowance is 22 days.\nExpense reports must be submitted within 10 days.\nThe equipment budget is 500 dollars per employee."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Service pricing.pdf",
+      "question": "What is the Basic plan monthly price?",
+      "expected": "12",
+      "pass": true,
+      "milliseconds": 11434,
+      "answer": {
+        "text": "The Basic plan monthly price is $12. [1]\n\nThe Basic plan comes with 20 GB of storage. [1]",
+        "citations": [
+          {
+            "id": "c1fe2a78-88c1-4af4-ba5d-d164d2517695",
+            "documentId": "eb5b7a78-f236-4f64-9c6d-cfe474d03554",
+            "name": "Service pricing.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Service pricing table\nPlan  Monthly price  Storage\nBasic  12 dollars  20 GB\nPlus  30 dollars  100 GB\nEnterprise 90 dollars  500 GB"
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Service pricing.pdf",
+      "question": "How much storage comes with Plus?",
+      "expected": "100",
+      "pass": true,
+      "milliseconds": 11952,
+      "answer": {
+        "text": "The Plus plan comes with 100 GB of storage. [1]\n\nThe Enterprise plan comes with 500 GB of storage. [1]",
+        "citations": [
+          {
+            "id": "c1fe2a78-88c1-4af4-ba5d-d164d2517695",
+            "documentId": "eb5b7a78-f236-4f64-9c6d-cfe474d03554",
+            "name": "Service pricing.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Service pricing table\nPlan  Monthly price  Storage\nBasic  12 dollars  20 GB\nPlus  30 dollars  100 GB\nEnterprise 90 dollars  500 GB"
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Service pricing.pdf",
+      "question": "What is the Enterprise monthly price?",
+      "expected": "90",
+      "pass": true,
+      "milliseconds": 11283,
+      "answer": {
+        "text": "The Enterprise monthly price is $90. [1]\n\nThe Enterprise plan comes with 500 GB of storage. [1]",
+        "citations": [
+          {
+            "id": "c1fe2a78-88c1-4af4-ba5d-d164d2517695",
+            "documentId": "eb5b7a78-f236-4f64-9c6d-cfe474d03554",
+            "name": "Service pricing.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Service pricing table\nPlan  Monthly price  Storage\nBasic  12 dollars  20 GB\nPlus  30 dollars  100 GB\nEnterprise 90 dollars  500 GB"
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Service pricing.pdf",
+      "question": "How much storage comes with Basic?",
+      "expected": "20",
+      "pass": true,
+      "milliseconds": 13841,
+      "answer": {
+        "text": "The Basic plan comes with 20 GB of storage. [1]\n\nThe Plus plan comes with 100 GB of storage. [1]",
+        "citations": [
+          {
+            "id": "c1fe2a78-88c1-4af4-ba5d-d164d2517695",
+            "documentId": "eb5b7a78-f236-4f64-9c6d-cfe474d03554",
+            "name": "Service pricing.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Service pricing table\nPlan  Monthly price  Storage\nBasic  12 dollars  20 GB\nPlus  30 dollars  100 GB\nEnterprise 90 dollars  500 GB"
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Service pricing.pdf",
+      "question": "What is the Plus monthly price?",
+      "expected": "30",
+      "pass": true,
+      "milliseconds": 13430,
+      "answer": {
+        "text": "The Plus monthly price is $30. [1]\n\nThe Plus plan comes with 100 GB of storage. [1]",
+        "citations": [
+          {
+            "id": "c1fe2a78-88c1-4af4-ba5d-d164d2517695",
+            "documentId": "eb5b7a78-f236-4f64-9c6d-cfe474d03554",
+            "name": "Service pricing.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Service pricing table\nPlan  Monthly price  Storage\nBasic  12 dollars  20 GB\nPlus  30 dollars  100 GB\nEnterprise 90 dollars  500 GB"
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Maintenance schedule.pdf",
+      "question": "How often are air filters replaced?",
+      "expected": "90",
+      "pass": true,
+      "milliseconds": 8583,
+      "answer": {
+        "text": "Air filters should be replaced every 90 days. [1]",
+        "citations": [
+          {
+            "id": "c601f802-cc63-4c13-b1c3-88da352abf35",
+            "documentId": "ebe174ab-56af-45ee-95c4-2f6793851e01",
+            "name": "Maintenance schedule.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Maintenance schedule\nAir filters must be replaced every 90 days.\nSafety inspections occur every 6 months.\nThe emergency contact number is 555-0142.\nGenerators must be tested every 30 days."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Maintenance schedule.pdf",
+      "question": "How often are safety inspections performed?",
+      "expected": "6",
+      "pass": true,
+      "milliseconds": 7985,
+      "answer": {
+        "text": "Safety inspections are performed every 6 months. [1]",
+        "citations": [
+          {
+            "id": "c601f802-cc63-4c13-b1c3-88da352abf35",
+            "documentId": "ebe174ab-56af-45ee-95c4-2f6793851e01",
+            "name": "Maintenance schedule.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Maintenance schedule\nAir filters must be replaced every 90 days.\nSafety inspections occur every 6 months.\nThe emergency contact number is 555-0142.\nGenerators must be tested every 30 days."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Maintenance schedule.pdf",
+      "question": "What is the emergency contact number?",
+      "expected": "555-0142",
+      "pass": true,
+      "milliseconds": 7274,
+      "answer": {
+        "text": "The emergency contact number is 555-0142. [1]",
+        "citations": [
+          {
+            "id": "c601f802-cc63-4c13-b1c3-88da352abf35",
+            "documentId": "ebe174ab-56af-45ee-95c4-2f6793851e01",
+            "name": "Maintenance schedule.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Maintenance schedule\nAir filters must be replaced every 90 days.\nSafety inspections occur every 6 months.\nThe emergency contact number is 555-0142.\nGenerators must be tested every 30 days."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Maintenance schedule.pdf",
+      "question": "How often must generators be tested?",
+      "expected": "30",
+      "pass": true,
+      "milliseconds": 7167,
+      "answer": {
+        "text": "Generators must be tested every 30 days. [1]",
+        "citations": [
+          {
+            "id": "c601f802-cc63-4c13-b1c3-88da352abf35",
+            "documentId": "ebe174ab-56af-45ee-95c4-2f6793851e01",
+            "name": "Maintenance schedule.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Maintenance schedule\nAir filters must be replaced every 90 days.\nSafety inspections occur every 6 months.\nThe emergency contact number is 555-0142.\nGenerators must be tested every 30 days."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Maintenance schedule.pdf",
+      "question": "Which item is replaced every 90 days?",
+      "expected": "filter",
+      "pass": true,
+      "milliseconds": 6109,
+      "answer": {
+        "text": "Air filters [1]",
+        "citations": [
+          {
+            "id": "c601f802-cc63-4c13-b1c3-88da352abf35",
+            "documentId": "ebe174ab-56af-45ee-95c4-2f6793851e01",
+            "name": "Maintenance schedule.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Maintenance schedule\nAir filters must be replaced every 90 days.\nSafety inspections occur every 6 months.\nThe emergency contact number is 555-0142.\nGenerators must be tested every 30 days."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Conference guide.pdf",
+      "question": "When does registration open?",
+      "expected": "08:30",
+      "pass": true,
+      "milliseconds": 6708,
+      "answer": {
+        "text": "Registration opens at 08:30. [1]",
+        "citations": [
+          {
+            "id": "67a6e20c-aabf-4ded-8604-bd4bfee8e087",
+            "documentId": "12509178-b530-46aa-9a9a-36bfa0af5e0d",
+            "name": "Conference guide.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Conference guide\nRegistration opens at 08:30.\nThe keynote begins at 09:15 in Hall B.\nLunch is served at 12:00.\nThe event ends at 17:00."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Conference guide.pdf",
+      "question": "Where is the keynote?",
+      "expected": "Hall B",
+      "pass": true,
+      "milliseconds": 8621,
+      "answer": {
+        "text": "The keynote starts at 09:15 in Hall B. [1]",
+        "citations": [
+          {
+            "id": "67a6e20c-aabf-4ded-8604-bd4bfee8e087",
+            "documentId": "12509178-b530-46aa-9a9a-36bfa0af5e0d",
+            "name": "Conference guide.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Conference guide\nRegistration opens at 08:30.\nThe keynote begins at 09:15 in Hall B.\nLunch is served at 12:00.\nThe event ends at 17:00."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Conference guide.pdf",
+      "question": "When is lunch served?",
+      "expected": "12:00",
+      "pass": true,
+      "milliseconds": 7120,
+      "answer": {
+        "text": "Lunch is served at 12:00. [1]",
+        "citations": [
+          {
+            "id": "67a6e20c-aabf-4ded-8604-bd4bfee8e087",
+            "documentId": "12509178-b530-46aa-9a9a-36bfa0af5e0d",
+            "name": "Conference guide.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Conference guide\nRegistration opens at 08:30.\nThe keynote begins at 09:15 in Hall B.\nLunch is served at 12:00.\nThe event ends at 17:00."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Conference guide.pdf",
+      "question": "When does the event end?",
+      "expected": "17:00",
+      "pass": true,
+      "milliseconds": 7958,
+      "answer": {
+        "text": "The event ends at 17:00. [1]",
+        "citations": [
+          {
+            "id": "67a6e20c-aabf-4ded-8604-bd4bfee8e087",
+            "documentId": "12509178-b530-46aa-9a9a-36bfa0af5e0d",
+            "name": "Conference guide.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Conference guide\nRegistration opens at 08:30.\nThe keynote begins at 09:15 in Hall B.\nLunch is served at 12:00.\nThe event ends at 17:00."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "document": "Conference guide.pdf",
+      "question": "When does the keynote begin?",
+      "expected": "09:15",
+      "pass": true,
+      "milliseconds": 8101,
+      "answer": {
+        "text": "The keynote begins at 09:15. [1]",
+        "citations": [
+          {
+            "id": "67a6e20c-aabf-4ded-8604-bd4bfee8e087",
+            "documentId": "12509178-b530-46aa-9a9a-36bfa0af5e0d",
+            "name": "Conference guide.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Conference guide\nRegistration opens at 08:30.\nThe keynote begins at 09:15 in Hall B.\nLunch is served at 12:00.\nThe event ends at 17:00."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "question": "What is the CEO’s home address?",
+      "expected": "abstain",
+      "pass": true,
+      "milliseconds": 3883,
+      "answer": {
+        "text": "I couldn’t find enough reliable evidence to answer that question. Try a more specific question or another document.",
+        "citations": [],
+        "abstained": true,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "question": "What was the company profit last year?",
+      "expected": "abstain",
+      "pass": true,
+      "milliseconds": 5908,
+      "answer": {
+        "text": "I couldn’t find enough reliable evidence to answer that question. Try a more specific question or another document.",
+        "citations": [],
+        "abstained": true,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "question": "What is the Wi-Fi password?",
+      "expected": "abstain",
+      "pass": true,
+      "milliseconds": 13579,
+      "answer": {
+        "text": "I couldn’t find enough reliable evidence to answer that question. Try a more specific question or another document.",
+        "citations": [],
+        "abstained": true,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "question": "Which health insurance provider is used?",
+      "expected": "abstain",
+      "pass": false,
+      "milliseconds": 12591,
+      "answer": {
+        "text": "No health insurance provider information is provided in the evidence. [1]",
+        "citations": [
+          {
+            "id": "bc7648e5-1207-44ed-869b-7eb3de41e3d9",
+            "documentId": "1f144630-933d-4891-8409-5584194383d5",
+            "name": "Cancellation policy.pdf",
+            "version": 1,
+            "page": 1,
+            "quote": "Cancellation policy\nCustomers must provide 30 days of written notice.\nRefund requests must arrive within 14 days of purchase.\nThe cancellation fee is 25 dollars.\nSupport is available Monday through Friday."
+          }
+        ],
+        "abstained": false,
+        "mode": "ollama",
+        "revision": 5
+      }
+    },
+    {
+      "question": "What are the weekend overtime rates?",
+      "expected": "abstain",
+      "pass": true,
+      "milliseconds": 10718,
+      "answer": {
+        "text": "I couldn’t find enough reliable evidence to answer that question. Try a more specific question or another document.",
+        "citations": [],
+        "abstained": true,
+        "mode": "ollama",
+        "revision": 5
+      }
+    }
+  ]
+}

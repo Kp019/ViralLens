@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-10T08:06:54.392Z",
+  "model": "llama3.2:3b",
+  "note": "Synthetic smoke evaluation, not an unseen real-world benchmark. Expected-term checks do not establish complete semantic support.",
+  "results": [
+    {
+      "question": "Which health insurance provider is used?",
+      "expected": "abstain",
+      "pass": true,
+      "milliseconds": 11998,
+      "answer": {
+        "text": "I couldn’t find enough reliable evidence to answer that question. Try a more specific question or another document.",
+        "citations": [],
+        "abstained": true,
+        "mode": "ollama",
+        "revision": 5
+      }
+    }
+  ]
+}

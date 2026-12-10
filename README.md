@@ -98,4 +98,4 @@ Integration tests automatically create/migrate a separate database whose name en
 
 See `docs/decisions.md`, `docs/ai-usage.md`, and `docs/demo.md` for decision rationale, AI assistance and the demo walkthrough. Actual verification results are recorded in `docs/verification.md`; unperformed quality gates remain identified there.
 
-See the [demo walkthrough](docs/demo.md) for the recorded local AI demonstration and reproduction steps. Verification evidence is in [docs/verification.md](docs/verification.md).
+Watch the [local AI demo](output/demo/virallens-local-ai.webm) or the [matching-passages and responsive-layout demo](output/demo/virallens-walkthrough.webm). Reproduction steps are in [docs/demo.md](docs/demo.md); verification evidence is in [docs/verification.md](docs/verification.md).
