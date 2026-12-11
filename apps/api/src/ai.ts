@@ -94,6 +94,7 @@ export async function modelStatus() {
   }
 }
 export const groundedOutput = z.object({
+  format: z.enum(["prose", "bullets", "numbered"]).optional(),
   claims: z
     .array(
       z.object({
