@@ -3,7 +3,7 @@ import { config } from "./config.js";
 export async function ollama(
   path: string,
   body: unknown,
-  timeout = 300000,
+  timeout = 330000,
 ): Promise<unknown> {
   const response = await fetch(`${config.OLLAMA_URL}/api/${path}`, {
     method: "POST",
@@ -21,7 +21,7 @@ export async function ollamaStream(
   path: string,
   body: unknown,
   onContent: (content: string) => void,
-  timeout = 300000,
+  timeout = 330000,
 ): Promise<unknown> {
   const response = await fetch(`${config.OLLAMA_URL}/api/${path}`, {
     method: "POST",

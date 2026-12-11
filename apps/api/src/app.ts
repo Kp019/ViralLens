@@ -522,7 +522,7 @@ app.post(
       else if (e instanceof Error && e.name === "TimeoutError")
         failure = new HttpError(
           504,
-          "The local AI model took too long to answer. Try again with a shorter, more focused question.",
+          "The local AI model did not finish in time. Please try again.",
         );
       else
         failure = new HttpError(
