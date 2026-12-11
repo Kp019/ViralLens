@@ -18,6 +18,31 @@ const quoteText = (s: string) =>
   (s.normalize("NFKC").toLowerCase().match(/[a-z0-9]+(?:[.'’-][a-z0-9]+)*/g) ?? []).join(
     " ",
   );
+const claimTerms = (s: string) =>
+  quoteText(s)
+    .split(" ")
+    .map((term) => term.replace(/[’']s$/, ""))
+    .filter((term) => term.length > 2 && !questionWords.has(term));
+function answerSupportedBySource(claim: string, source: Evidence) {
+  const terms = claimTerms(claim);
+  if (!terms.length) return false;
+  const sourceTerms = new Set(claimTerms(source.content));
+  const numbers = terms.filter((term) => /\d/.test(term));
+  if (numbers.some((number) => !sourceTerms.has(number))) return false;
+  const overlap = terms.filter((term) => sourceTerms.has(term)).length;
+  return overlap >= Math.min(2, Math.ceil(terms.length * 0.4));
+}
+function sourceExcerptForClaim(content: string, claim: string) {
+  const terms = new Set(claimTerms(claim));
+  const passages = content.split(/(?<=[.!?])\s+|\n+/).filter(Boolean);
+  const best = passages
+    .map((passage) => ({
+      passage,
+      score: claimTerms(passage).filter((term) => terms.has(term)).length,
+    }))
+    .sort((a, b) => b.score - a.score)[0]?.passage;
+  return (best || content).trim().slice(0, 500);
+}
 const questionWords = new Set(
   "how much many what where which is are the does do can must have with for it a an of to in on at be by and or per about when who why should would could give tell please comes".split(
     " ",
@@ -68,13 +93,20 @@ export function validateClaims(
   const citations: Citation[] = [];
   const claims: string[] = [];
   for (const claim of result.data.claims) {
-    const matchingEvidence = evidence.filter((e) =>
-      quoteText(e.content).includes(quoteText(claim.quote)),
-    );
-    const source =
+    const normalizedQuote = quoteText(claim.quote);
+    const matchingEvidence = normalizedQuote
+      ? evidence.filter((e) => quoteText(e.content).includes(normalizedQuote))
+      : [];
+    const quotedSource =
       matchingEvidence.find((e) => e.id === claim.sourceId) ??
       matchingEvidence[0];
-    if (!source || !quoteText(claim.quote))
+    const selectedSource = evidence.find((e) => e.id === claim.sourceId);
+    const source =
+      quotedSource ??
+      (selectedSource && answerSupportedBySource(claim.text, selectedSource)
+        ? selectedSource
+        : undefined);
+    if (!source || (!quotedSource && !selectedSource))
       return {
         text: "I couldn’t verify the answer against your documents. Please try a more specific question.",
         citations: [],
@@ -88,7 +120,9 @@ export function validateClaims(
         name: source.name,
         version: source.version,
         page: source.page,
-        quote: claim.quote,
+        quote: quotedSource
+          ? claim.quote
+          : sourceExcerptForClaim(source.content, claim.text),
       });
       index = citations.length - 1;
     }
