@@ -2177,6 +2177,9 @@ body {
 /* Persistent document and conversation history sidebar. */
 @media (min-width: 801px) {
   .workspace {
+    display: block;
+  }
+  .workspace.chat-workspace {
     display: grid;
     grid-template-columns: clamp(240px, 22vw, 290px) minmax(0, 1fr);
   }

@@ -584,17 +584,18 @@ export default function Home() {
       </main>
     );
   return (
-    <div className="workspace">
+    <div className={`workspace ${view === "chat" ? "chat-workspace" : ""}`}>
       <a className="skip" href="#main-content">
         Skip to content
       </a>
+      {view === "chat" ? (
       <aside className="sidebar" aria-label="Workspace sidebar">
         <a className="sidebar-brand" href="/">
           <span className="logo"><BookOpen size={20} /></span>
           ViralLens
         </a>
         <button
-          className={`sidebar-documents ${view === "documents" ? "active" : ""}`}
+          className="sidebar-documents"
           onClick={() => setView("documents")}
         >
           <FolderOpen size={17} /> Documents
@@ -649,6 +650,7 @@ export default function Home() {
           <span><ShieldCheck size={15} /> Private, by design</span>
         </div>
       </aside>
+      ) : null}
       <main id="main-content" className="main">
         <header className="topbar">
           <div className="topbar-context" aria-label="Current location">
