@@ -2000,6 +2000,11 @@ body {
     flex-wrap: wrap;
   }
 }
+@media (max-width: 800px) {
+  .chat-content {
+    padding: 10px 16px 8px;
+  }
+}
 
 /* Give document conversations more room on desktop while preserving mobile gutters. */
 @media (min-width: 801px) {
@@ -2369,6 +2374,33 @@ body {
   gap: 7px;
   color: #687963;
   font-size: 11px;
+}
+.composer textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.chat-content {
+  padding: 14px clamp(20px, 3vw, 40px) 12px;
+}
+.chat-content .page-heading {
+  margin-bottom: 6px;
+}
+.chat-content .chat-controls {
+  padding-block: 5px;
+}
+.chat-content .conversation {
+  padding-block: 10px;
+}
+.chat-content .composer {
+  margin-top: 6px;
+  padding: 12px 16px;
+}
+.chat-content .composer textarea {
+  min-height: 48px;
+  max-height: 140px;
+}
+.chat-content .chat-disclaimer {
+  margin-top: 5px;
 }
 @media (max-width: 800px) {
   .workspace {
