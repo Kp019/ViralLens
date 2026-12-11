@@ -28,6 +28,7 @@ import {
 import type {
   DocumentRecord,
   Message,
+  ChatSession,
   Citation,
 } from "../../../packages/contracts";
 type Me = {
@@ -47,9 +48,59 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
     },
   });
   const data = await res.json();
-  if (!res.ok)
+  if (!res.ok || (data && typeof data === "object" && "error" in data))
     throw new Error(data.error || "Request failed. Please try again.");
   return data;
+}
+async function streamChatMessage(
+  payload: { question: string; documentId?: string; sessionId: string; mode: "ollama" },
+  onDelta: (text: string) => void,
+): Promise<Message> {
+  const response = await fetch("/api/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Request failed. Please try again.");
+  }
+  if (!response.body) throw new Error("The response stream was unavailable.");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let complete: Message | null = null;
+  let streamError: string | null = null;
+  const dispatch = (frame: string) => {
+    let event = "message";
+    const data: string[] = [];
+    for (const line of frame.split(/\r?\n/)) {
+      if (line.startsWith(":")) continue;
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      if (line.startsWith("data:")) data.push(line.slice(5).trim());
+    }
+    if (!data.length) return;
+    const value = JSON.parse(data.join("\n"));
+    if (event === "delta") onDelta(value.text);
+    else if (event === "complete") complete = value as Message;
+    else if (event === "error") streamError = value.error;
+  };
+  while (true) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const frames = buffer.split(/\r?\n\r?\n/);
+    buffer = frames.pop() ?? "";
+    frames.forEach(dispatch);
+    if (done) break;
+  }
+  if (buffer.trim()) dispatch(buffer);
+  if (streamError) throw new Error(streamError);
+  if (!complete) throw new Error("The answer stream ended before completion.");
+  return complete;
 }
 const date = (value: string) =>
   new Date(value).toLocaleDateString(undefined, {
@@ -67,15 +118,20 @@ export default function Home() {
     [email, setEmail] = useState(""),
     [password, setPassword] = useState("");
   const [view, setView] = useState<"documents" | "chat">("documents"),
+    [activeDocument, setActiveDocument] = useState<DocumentRecord | null>(null),
     [docs, setDocs] = useState<DocumentRecord[]>([]),
     [messages, setMessages] = useState<Message[]>([]),
+    [chatSessions, setChatSessions] = useState<ChatSession[]>([]),
+    [sessionId, setSessionId] = useState<string | null>(null),
     [filter, setFilter] = useState(""),
     [scope, setScope] = useState(""),
-    [question, setQuestion] = useState(""),
-    [mode, setMode] = useState<"ollama" | "extractive">("ollama");
+    [question, setQuestion] = useState("");
+  const [streamingQuestion, setStreamingQuestion] = useState(""),
+    [streamingAnswer, setStreamingAnswer] = useState("");
   const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
+    [sessionLoading, setSessionLoading] = useState(false),
     [asking, setAsking] = useState(false),
     [uploading, setUploading] = useState(false),
     [replace, setReplace] = useState<DocumentRecord | null>(null),
@@ -85,7 +141,7 @@ export default function Home() {
     sourceDialog = useRef<HTMLDialogElement>(null),
     deleteDialog = useRef<HTMLDialogElement>(null),
     revisionRef = useRef<number | null>(null),
-    lastMessage = useRef<HTMLDivElement>(null),
+    conversation = useRef<HTMLElement>(null),
     composer = useRef<HTMLTextAreaElement>(null);
   const refresh = useCallback(async () => {
     const data = await api<{ documents: DocumentRecord[]; revision: number }>(
@@ -94,6 +150,8 @@ export default function Home() {
     setDocs(data.documents);
     if (revisionRef.current !== null && revisionRef.current !== data.revision) {
       setMessages([]);
+      setChatSessions([]);
+      setSessionId(null);
       setSource(null);
       sourceDialog.current?.close();
     }
@@ -104,7 +162,6 @@ export default function Home() {
       .then(async (user) => {
         setMe(user);
         revisionRef.current = user.revision;
-        setMode(user.ai.ready ? "ollama" : "extractive");
         await refresh();
         setMessages(await api<Message[]>("/messages"));
       })
@@ -112,15 +169,18 @@ export default function Home() {
       .finally(() => setBoot(false));
   }, [refresh]);
   useEffect(() => {
-    if (!me) return;
-    const timer = setInterval(() => {
-      void refresh().catch(() => {});
-    }, 2500);
+    if (!me || !docs.some((doc) => ["queued", "processing"].includes(doc.status)))
+      return;
+    const timer = setInterval(() => void refresh().catch(() => {}), 3000);
     return () => clearInterval(timer);
-  }, [me, refresh]);
+  }, [me, docs, refresh]);
   useEffect(() => {
-    lastMessage.current?.scrollIntoView({ behavior: "instant", block: "end" });
-  }, [messages, asking]);
+    if (view !== "chat" || !conversation.current) return;
+    conversation.current.scrollTo({
+      top: conversation.current.scrollHeight,
+      behavior: "auto",
+    });
+  }, [messages, asking, streamingAnswer, view, scope]);
   useEffect(() => {
     if (source) sourceDialog.current?.showModal();
   }, [source]);
@@ -128,6 +188,76 @@ export default function Home() {
     if (deleteDoc) deleteDialog.current?.showModal();
   }, [deleteDoc]);
   const ready = docs.filter((d) => ["ready", "partial"].includes(d.status));
+  const documentMessages = messages;
+  async function openDocumentChat(document: DocumentRecord) {
+    setActiveDocument(document);
+    setScope(document.id);
+    setView("chat");
+    setError("");
+    setMessages([]);
+    setChatSessions([]);
+    setSessionId(null);
+    setQuestion("");
+    setSessionLoading(true);
+    try {
+      const sessions = await api<ChatSession[]>(
+        `/sessions?documentId=${encodeURIComponent(document.id)}`,
+      );
+      const active =
+        sessions[0] ??
+        (await api<ChatSession>("/sessions", {
+          method: "POST",
+          body: JSON.stringify({ documentId: document.id }),
+        }));
+      setChatSessions(sessions.length ? sessions : [active]);
+      setSessionId(active.id);
+      setMessages(
+        await api<Message[]>(`/sessions/${active.id}/messages`),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSessionLoading(false);
+    }
+  }
+  async function startNewChat() {
+    if (!activeDocument) return;
+    setSessionLoading(true);
+    setError("");
+    try {
+      const session = await api<ChatSession>("/sessions", {
+        method: "POST",
+        body: JSON.stringify({ documentId: activeDocument.id }),
+      });
+      setChatSessions((previous) => [session, ...previous]);
+      setSessionId(session.id);
+      setMessages([]);
+      setQuestion("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSessionLoading(false);
+    }
+  }
+  async function selectChatSession(session: ChatSession) {
+    setSessionLoading(true);
+    setError("");
+    setMessages([]);
+    setSessionId(session.id);
+    setQuestion("");
+    try {
+      const history = await api<Message[]>(
+        `/sessions/${session.id}/messages`,
+      );
+      setSessionId(session.id);
+      setMessages(history);
+      setQuestion("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSessionLoading(false);
+    }
+  }
   async function auth(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -141,7 +271,6 @@ export default function Home() {
       setMe(user);
       setPassword("");
       revisionRef.current = user.revision;
-      setMode(user.ai.ready ? "ollama" : "extractive");
       await refresh();
       setMessages(await api<Message[]>("/messages"));
     } catch (e) {
@@ -185,25 +314,46 @@ export default function Home() {
     const text = question;
     setError("");
     setAsking(true);
+    setStreamingQuestion(text);
+    setStreamingAnswer("");
     try {
-      const message = await api<Message>("/chat", {
-        method: "POST",
-        body: JSON.stringify({
+      const message = await streamChatMessage(
+        {
           question: text,
           documentId: scope || undefined,
-          mode,
-        }),
-      });
+          sessionId: sessionId!,
+          mode: "ollama",
+        },
+        (delta) => setStreamingAnswer((previous) => previous + delta),
+      );
       if (revisionRef.current !== message.answer.revision) {
         await refresh();
         setNotice("Documents changed. Ask your question again.");
         return;
       }
       setMessages((prev) => [...prev, message]);
+      setChatSessions((previous) =>
+        previous
+          .map((session) =>
+            session.id === message.sessionId
+              ? {
+                  ...session,
+                  title:
+                    session.title === "New chat"
+                      ? text.trim().slice(0, 64)
+                      : session.title,
+                  updated_at: message.created_at,
+                }
+              : session,
+          )
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
+      );
       setQuestion("");
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setStreamingQuestion("");
+      setStreamingAnswer("");
       setAsking(false);
       composer.current?.focus();
     }
@@ -225,7 +375,11 @@ export default function Home() {
       deleteDialog.current?.close();
       setDeleteDoc(null);
       setNotice("Document, evidence and conversation history deleted.");
-      if (scope === deleteDoc.id) setScope("");
+      if (scope === deleteDoc.id) {
+        setScope("");
+        setActiveDocument(null);
+        setView("documents");
+      }
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -247,11 +401,10 @@ export default function Home() {
       const user = await api<Me>("/me");
       setMe(user);
       if (user.ai.ready) {
-        setMode("ollama");
         setNotice("Local models are ready. You can generate answers.");
       } else
         setNotice(
-          "Models are still unavailable. Use matching passages or wait for the Docker model download.",
+          "The local AI model is not ready yet. Wait for the model download, then check again.",
         );
     } catch (e) {
       setError((e as Error).message);
@@ -385,76 +538,42 @@ export default function Home() {
       <a className="skip" href="#main-content">
         Skip to content
       </a>
-      <aside className="sidebar">
-        <a className="brand" href="/">
-          <span className="logo">
-            <BookOpen size={21} />
-          </span>
-          ViralLens
-        </a>
-        <div className="workspace-label">YOUR WORKSPACE</div>
-        <nav aria-label="Main navigation">
-          <button
-            className={view === "documents" ? "active" : ""}
-            onClick={() => setView("documents")}
-          >
-            <FolderOpen size={19} />
-            Documents<span>{docs.length}</span>
-          </button>
-          <button
-            className={view === "chat" ? "active" : ""}
-            onClick={() => setView("chat")}
-          >
-            <MessageSquare size={19} />
-            Ask your documents
-          </button>
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="local-card">
-            <ShieldCheck size={19} />
-            <strong>Private. By design.</strong>
-            <p>
-              Stored here. Processed here.
-              <br />
-              Your knowledge stays yours.
-            </p>
-          </div>
-          <div className="account">
-            <span className="avatar">{me.email[0].toUpperCase()}</span>
-            <div>
-              <strong>Your workspace</strong>
-              <span title={me.email}>{me.email}</span>
-            </div>
-            <button
-              aria-label="Sign out"
-              title="Sign out"
-              onClick={async () => {
-                try {
-                  await api("/auth/logout", { method: "POST" });
-                  // Drop the entire page context so pending requests from this
-                  // account cannot populate a subsequently signed-in workspace.
-                  window.location.assign("/");
-                } catch (e) {
-                  setError((e as Error).message);
-                }
-              }}
-            >
-              <LogOut size={17} />
-            </button>
-          </div>
-        </div>
-      </aside>
       <main id="main-content" className="main">
         <header className="topbar">
-          <span>
-            Workspace <ChevronRight size={14} />{" "}
+          <a className="brand topbar-brand" href="/">
+            <span className="logo"><BookOpen size={20} /></span>
+            ViralLens
+          </a>
+          <div className="topbar-context" aria-label="Current location">
+            <span>Workspace</span>
+            <ChevronRight size={14} />
             <strong>
-              {view === "documents" ? "Documents" : "Ask your documents"}
+              {view === "documents"
+                ? "Documents"
+                : (activeDocument?.name ?? "Document chat")}
             </strong>
-          </span>
-          <span className="local-badge">
-            <span /> Local workspace
-          </span>
+          </div>
+          <div className="topbar-actions">
+            <span className="local-badge"><span /> Local workspace</span>
+            <div className="topbar-account">
+              <span className="avatar">{me.email[0].toUpperCase()}</span>
+              <span className="topbar-email" title={me.email}>{me.email}</span>
+              <button
+                aria-label="Sign out"
+                title="Sign out"
+                onClick={async () => {
+                  try {
+                    await api("/auth/logout", { method: "POST" });
+                    window.location.assign("/");
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              >
+                <LogOut size={17} />
+              </button>
+            </div>
+          </div>
         </header>
         <div className={`content ${view === "chat" ? "chat-content" : ""}`}>
           {alert}
@@ -494,35 +613,6 @@ export default function Home() {
                   Upload document
                 </button>
               </div>
-              <section className="overview" aria-label="Library summary">
-                <div>
-                  <span className="stat-icon">
-                    <FolderOpen size={21} />
-                  </span>
-                  <div>
-                    <strong>{docs.length.toString().padStart(2, "0")}</strong>
-                    <span>Documents in your library</span>
-                  </div>
-                </div>
-                <div>
-                  <span className="stat-icon">
-                    <Check size={21} />
-                  </span>
-                  <div>
-                    <strong>{ready.length.toString().padStart(2, "0")}</strong>
-                    <span>Ready for your questions</span>
-                  </div>
-                </div>
-                <div>
-                  <span className="stat-icon">
-                    <ShieldCheck size={21} />
-                  </span>
-                  <div>
-                    <strong>100% local</strong>
-                    <span>No cloud document processing</span>
-                  </div>
-                </div>
-              </section>
               <div className="section-toolbar">
                 <div className="tabs">
                   <span>
@@ -579,55 +669,59 @@ export default function Home() {
                     )
                     .map((d) => (
                       <article className="document-card" key={d.id}>
-                        <div className="card-top">
-                          <span className="pdf-icon">
-                            <FileText size={25} />
-                            <small>PDF</small>
-                          </span>
-                          <span className={`status ${d.status}`}>
-                            {["queued", "processing"].includes(d.status) ? (
-                              <LoaderCircle size={12} className="spin" />
-                            ) : null}
-                            {
+                        <button
+                          className="document-open"
+                          disabled={!["ready", "partial"].includes(d.status)}
+                          onClick={() => void openDocumentChat(d)}
+                          aria-label={`Open chat with ${d.name}`}
+                        >
+                          <div className="card-top">
+                            <span className="pdf-icon">
+                              <FileText size={25} />
+                              <small>PDF</small>
+                            </span>
+                            <span className={`status ${d.status}`}>
+                              {["queued", "processing"].includes(d.status) ? (
+                                <LoaderCircle size={12} className="spin" />
+                              ) : null}
                               {
-                                ready: "Ready to ask",
-                                partial: "Partially readable",
-                                queued: "Queued",
-                                processing: "Processing",
-                                failed: "Needs attention",
-                              }[d.status]
-                            }
-                          </span>
-                        </div>
-                        <h2 title={d.name}>{d.name}</h2>
-                        <p className="doc-meta">
-                          {d.pages ? `${d.pages} pages · ` : ""}
-                          {size(d.size)}{" "}
-                          <span>Version {d.current_version}</span>
-                        </p>
-                        <div className="doc-description">
-                          {d.status === "ready"
-                            ? "Your document is indexed and ready for questions."
-                            : d.status === "partial"
-                              ? `Pages ${d.excluded_pages.join(", ")} could not be read and are excluded from answers.`
-                              : d.status === "failed"
-                                ? d.error
-                                : "Reading pages and preparing searchable evidence. You can leave this screen."}
-                        </div>
-                        {d.error && d.status !== "failed" ? (
-                          <p className="index-warning">{d.error}</p>
-                        ) : null}
-                        <div className="doc-date">
-                          Added {date(d.created_at)}
-                        </div>
+                                {
+                                  ready: "Ready to ask",
+                                  partial: "Partially readable",
+                                  queued: "Queued",
+                                  processing: "Processing",
+                                  failed: "Needs attention",
+                                }[d.status]
+                              }
+                            </span>
+                          </div>
+                          <h2 title={d.name}>{d.name}</h2>
+                          <p className="doc-meta">
+                            {d.pages ? `${d.pages} pages · ` : ""}
+                            {size(d.size)}{" "}
+                            <span>Version {d.current_version}</span>
+                          </p>
+                          <div className="doc-description">
+                            {d.status === "ready"
+                              ? "Your document is indexed and ready for questions."
+                              : d.status === "partial"
+                                ? `Pages ${d.excluded_pages.join(", ")} could not be read and are excluded from answers.`
+                                : d.status === "failed"
+                                  ? d.error
+                                  : "Reading pages and preparing searchable evidence. You can leave this screen."}
+                          </div>
+                          {d.error && d.status !== "failed" ? (
+                            <p className="index-warning">{d.error}</p>
+                          ) : null}
+                          <div className="doc-date">
+                            Added {date(d.created_at)}
+                          </div>
+                        </button>
                         <div className="card-actions">
                           {["ready", "partial"].includes(d.status) ? (
                             <button
                               className="ask-link"
-                              onClick={() => {
-                                setScope(d.id);
-                                setView("chat");
-                              }}
+                              onClick={() => void openDocumentChat(d)}
                             >
                               <MessageSquare size={16} />
                               Ask document
@@ -683,97 +777,59 @@ export default function Home() {
               ) ? (
                 <div className="no-results">No documents match “{filter}”.</div>
               ) : null}
-              <div className="library-footer">
-                <ShieldCheck size={16} />
-                <span>
-                  Only you can access your library. Replacing or deleting a file
-                  clears conversation history to remove stale evidence.
-                </span>
-                <span>{docs.length} / 20 documents</span>
-              </div>
-              <section className="how-it-works">
-                <span className="eyebrow">FROM PAGES TO PERSPECTIVE</span>
-                <div>
-                  <article>
-                    <span>01</span>
-                    <h3>Bring your documents</h3>
-                    <p>
-                      Policies, reports, manuals. Upload a digital PDF to get
-                      started.
-                    </p>
-                  </article>
-                  <article>
-                    <span>02</span>
-                    <h3>Ask in your own words</h3>
-                    <p>Find the detail you need without reading every page.</p>
-                  </article>
-                  <article>
-                    <span>03</span>
-                    <h3>Go straight to the source</h3>
-                    <p>
-                      Every answer links back to the evidence. Verify what
-                      matters.
-                    </p>
-                  </article>
-                </div>
-              </section>
             </>
           ) : (
             <>
               <div className="page-heading">
                 <div>
-                  <span className="eyebrow">
-                    LESS SEARCHING. MORE UNDERSTANDING.
-                  </span>
-                  <h1>Ask your documents</h1>
+                  <button
+                    className="back-link"
+                    onClick={() => setView("documents")}
+                  >
+                    <ChevronRight size={15} className="back-chevron" />{" "}
+                    Documents
+                  </button>
+                  <h1>{activeDocument?.name ?? "Document chat"}</h1>
                   <p>
-                    Answers grounded in your files, with the evidence alongside.
+                    {activeDocument?.pages
+                      ? `${activeDocument.pages} pages · `
+                      : ""}
+                    Ask anything about this document.
                   </p>
                 </div>
-                <button
-                  className="secondary"
-                  onClick={async () => {
-                    try {
-                      await api("/messages", { method: "DELETE" });
-                      setMessages([]);
-                      await refresh();
-                    } catch (e) {
-                      setError((e as Error).message);
-                    }
-                  }}
-                  disabled={asking || !messages.length}
-                >
-                  <Plus size={17} />
-                  New conversation
-                </button>
               </div>
               <div className="chat-controls">
-                <label>
-                  Search within
-                  <select
-                    value={scope}
-                    onChange={(e) => setScope(e.target.value)}
+                <span className="answer-mode-label">Local AI answer</span>
+                <div className="session-actions">
+                  <button
+                    className="new-chat-button"
+                    onClick={() => void startNewChat()}
+                    disabled={!activeDocument || sessionLoading || asking}
                   >
-                    <option value="">All ready documents</option>
-                    {ready.map((d) => (
-                      <option value={d.id} key={d.id}>
-                        {d.name} · v{d.current_version}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Answer mode
-                  <select
-                    value={mode}
-                    onChange={(e) =>
-                      setMode(e.target.value as "ollama" | "extractive")
-                    }
-                  >
-                    <option value="ollama">Local AI answer</option>
-                    <option value="extractive">Matching passages</option>
-                  </select>
-                </label>
+                    <Plus size={15} /> New chat
+                  </button>
+                  {chatSessions.length ? (
+                    <details className="session-history">
+                      <summary>
+                        <MessageSquare size={14} /> History
+                        <span>{chatSessions.length}</span>
+                      </summary>
+                      <div className="session-list">
+                        {chatSessions.map((session) => (
+                          <button
+                            key={session.id}
+                            className={session.id === sessionId ? "selected" : ""}
+                            onClick={() => void selectChatSession(session)}
+                            disabled={sessionLoading || asking}
+                          >
+                            <strong>{session.title || "New chat"}</strong>
+                            <small>{date(session.updated_at)}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                  ) : null}
+                </div>
                 <button
                   className="model-status"
                   onClick={() => void checkModels()}
@@ -785,24 +841,29 @@ export default function Home() {
               </div>
               {!me.ai.ready ? (
                 <div className="model-note">
-                  Local models may still be downloading. Matching passages works
-                  without a model; it returns source excerpts, not AI-generated
-                  answers.
+                  The local AI model is not ready yet. Answers will be available
+                  when the model download is complete.
                 </div>
               ) : null}
-              <section className="conversation" aria-label="Conversation">
-                {!messages.length ? (
+              <section
+                className="conversation"
+                aria-label="Conversation"
+                ref={conversation}
+              >
+                {sessionLoading ? (
+                  <div className="session-loading">Loading chat history…</div>
+                ) : !documentMessages.length && !asking ? (
                   <div className="chat-empty">
                     <span className="empty-icon">
                       <Sparkles size={29} />
                     </span>
                     <h2>What would you like to understand?</h2>
                     <p>
-                      {ready.length
-                        ? "Start with a specific question. We’ll find the evidence in your documents."
-                        : "Upload a digital PDF and wait for it to be ready, then ask your first question."}
+                      {activeDocument
+                        ? `Ask a question and get an answer grounded in ${activeDocument.name}.`
+                        : "Open a ready document to start a conversation."}
                     </p>
-                    {ready.length ? (
+                    {activeDocument ? (
                       <div className="suggestions">
                         {[
                           "What are the key deadlines?",
@@ -830,7 +891,8 @@ export default function Home() {
                     )}
                   </div>
                 ) : (
-                  messages.map((m) => (
+                  <>
+                    {documentMessages.map((m) => (
                     <article className="exchange" key={m.id}>
                       <div className="user-question">
                         <span className="avatar">
@@ -853,25 +915,31 @@ export default function Home() {
                           </div>
                           <p className="answer-text">{m.answer.text}</p>
                           {m.answer.citations.length ? (
-                            <div className="citations">
-                              {m.answer.citations.map((c, i) => (
-                                <button
-                                  onClick={() => void openSource(c)}
-                                  key={c.id}
-                                >
-                                  <FileText size={15} />
-                                  <span>
-                                    <strong>
-                                      [{i + 1}] {c.name}
-                                    </strong>
-                                    <small>
-                                      Page {c.page} · Version {c.version}
-                                    </small>
-                                  </span>
-                                  <ChevronRight size={15} />
-                                </button>
-                              ))}
-                            </div>
+                            <details className="citations">
+                              <summary>
+                                <FileText size={14} />
+                                Sources ({m.answer.citations.length})
+                              </summary>
+                              <div className="citation-list">
+                                {m.answer.citations.map((c, i) => (
+                                  <button
+                                    onClick={() => void openSource(c)}
+                                    key={c.id}
+                                  >
+                                    <FileText size={15} />
+                                    <span>
+                                      <strong>
+                                        [{i + 1}] {c.name}
+                                      </strong>
+                                      <small>
+                                        Page {c.page} · Version {c.version}
+                                      </small>
+                                    </span>
+                                    <ChevronRight size={15} />
+                                  </button>
+                                ))}
+                              </div>
+                            </details>
                           ) : null}
                           {m.answer.mode === "extractive"
                             ? m.answer.citations.map((c) => (
@@ -881,16 +949,33 @@ export default function Home() {
                         </div>
                       </div>
                     </article>
-                  ))
+                    ))}
+                    {asking ? (
+                      <article className="exchange streaming-exchange">
+                        <div className="user-question">
+                          <span className="avatar">
+                            {me.email[0].toUpperCase()}
+                          </span>
+                          <p>{streamingQuestion}</p>
+                        </div>
+                        <div className="answer-block">
+                          <span className="answer-icon">
+                            <BookOpen size={20} />
+                          </span>
+                          <div>
+                            <div className="answer-label">
+                              ViralLens <span>LOCAL AI</span>
+                            </div>
+                            <p className="answer-text" aria-live="polite">
+                              {streamingAnswer || "Finding relevant passages…"}
+                              <span className="streaming-caret" aria-hidden="true" />
+                            </p>
+                          </div>
+                        </div>
+                      </article>
+                    ) : null}
+                  </>
                 )}
-                {asking ? (
-                  <div className="thinking" role="status">
-                    <LoaderCircle className="spin" size={18} />
-                    Reading your evidence locally…{" "}
-                    <span>CPU inference can take a minute or more.</span>
-                  </div>
-                ) : null}
-                <div ref={lastMessage} />
               </section>
               <form className="composer" onSubmit={ask}>
                 <label className="sr-only" htmlFor="question">
@@ -902,15 +987,22 @@ export default function Home() {
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder={
-                    ready.length
-                      ? "Ask a question about your documents…"
-                      : "Add a document to start asking questions"
+                    activeDocument
+                      ? `Ask about ${activeDocument.name}…`
+                      : "Open a ready document to start asking questions"
                   }
                   rows={2}
                   minLength={3}
                   maxLength={2000}
                   required
-                  disabled={!ready.length}
+                  disabled={
+                    asking ||
+                    sessionLoading ||
+                    !sessionId ||
+                    !me.ai.ready ||
+                    !activeDocument ||
+                    !ready.some((d) => d.id === activeDocument.id)
+                  }
                   onKeyDown={(e) => {
                     if (
                       e.key === "Enter" &&
@@ -934,7 +1026,13 @@ export default function Home() {
                     className="send"
                     aria-label="Send question"
                     disabled={
-                      asking || !ready.length || question.trim().length < 3
+                      asking ||
+                      sessionLoading ||
+                      !sessionId ||
+                      !me.ai.ready ||
+                      !activeDocument ||
+                      !ready.some((d) => d.id === activeDocument.id) ||
+                      question.trim().length < 3
                     }
                   >
                     {asking ? (

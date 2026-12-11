@@ -9,6 +9,7 @@ export const credentials = z.object({
 export const questionSchema = z.object({
   question: z.string().trim().min(3).max(2000),
   documentId: z.uuid().optional(),
+  sessionId: z.uuid().optional(),
   mode: z.enum(["ollama", "extractive"]).optional(),
 });
 export type DocumentRecord = {
@@ -39,7 +40,15 @@ export type Answer = {
 };
 export type Message = {
   id: string;
+  sessionId: string;
   question: string;
   answer: Answer;
   created_at: string;
+};
+export type ChatSession = {
+  id: string;
+  document_id: string | null;
+  title: string;
+  created_at: string;
+  updated_at: string;
 };

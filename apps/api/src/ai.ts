@@ -3,7 +3,7 @@ import { config } from "./config.js";
 export async function ollama(
   path: string,
   body: unknown,
-  timeout = 120000,
+  timeout = 300000,
 ): Promise<unknown> {
   const response = await fetch(`${config.OLLAMA_URL}/api/${path}`, {
     method: "POST",
@@ -17,6 +17,49 @@ export async function ollama(
     );
   return response.json();
 }
+export async function ollamaStream(
+  path: string,
+  body: unknown,
+  onContent: (content: string) => void,
+  timeout = 300000,
+): Promise<unknown> {
+  const response = await fetch(`${config.OLLAMA_URL}/api/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...(body as Record<string, unknown>), stream: true }),
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (!response.ok || !response.body)
+    throw new Error("Local model unavailable. Check Ollama and model downloads.");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let content = "";
+  const consume = (line: string) => {
+    if (!line.trim()) return;
+    const record = JSON.parse(line) as {
+      error?: string;
+      message?: { content?: string };
+    };
+    if (record.error) throw new Error(record.error);
+    const delta = record.message?.content;
+    if (delta) {
+      content += delta;
+      onContent(delta);
+    }
+  };
+  while (true) {
+    const { done, value } = await reader.read();
+    pending += decoder.decode(value, { stream: !done });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) consume(line);
+    if (done) break;
+  }
+  consume(pending);
+  return { message: { content } };
+}
 export async function embed(texts: string[]): Promise<number[][]> {
   const data = z
     .object({ embeddings: z.array(z.array(z.number()).length(768)) })
@@ -25,7 +68,7 @@ export async function embed(texts: string[]): Promise<number[][]> {
         model: config.EMBEDDING_MODEL,
         input: texts,
         truncate: false,
-      }),
+      }, 60000),
     );
   return data.embeddings;
 }

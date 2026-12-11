@@ -50,5 +50,5 @@ export async function revision(
 }
 export async function invalidate(db: pg.PoolClient) {
   await db.query("UPDATE account_state SET revision=revision+1");
-  await db.query("DELETE FROM messages");
+  await db.query("DELETE FROM chat_sessions");
 }

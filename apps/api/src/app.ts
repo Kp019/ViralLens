@@ -325,6 +325,52 @@ app.get("/api/messages", async (_req, res) =>
     ),
   ),
 );
+app.get("/api/sessions", async (req, res) => {
+  const documentId = z.uuid().parse(req.query.documentId);
+  res.json(
+    await tenant(res.locals.user.id, async (db) =>
+      (
+        await db.query(
+          "SELECT id,document_id,title,created_at,updated_at FROM chat_sessions WHERE document_id=$1 ORDER BY updated_at DESC LIMIT 50",
+          [documentId],
+        )
+      ).rows,
+    ),
+  );
+});
+app.post("/api/sessions", async (req, res) => {
+  const data = z.object({ documentId: z.uuid() }).parse(req.body);
+  const session = await tenant(res.locals.user.id, async (db) => {
+    const document = await db.query(
+      "SELECT d.id FROM documents d JOIN versions v ON v.document_id=d.id AND v.version=d.current_version WHERE d.id=$1 AND v.status IN ('ready','partial')",
+      [data.documentId],
+    );
+    if (!document.rowCount)
+      throw new HttpError(404, "This document is not ready for chat.");
+    const id = randomUUID();
+    const current = await revision(db);
+    return (
+      await db.query(
+        "INSERT INTO chat_sessions(id,owner_id,document_id,title,revision) VALUES($1,$2,$3,'New chat',$4) RETURNING id,document_id,title,created_at,updated_at",
+        [id, res.locals.user.id, data.documentId, current],
+      )
+    ).rows[0];
+  });
+  res.status(201).json(session);
+});
+app.get("/api/sessions/:id/messages", async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  res.json(
+    await tenant(res.locals.user.id, async (db) =>
+      (
+        await db.query(
+          'SELECT id,session_id AS "sessionId",question,answer,created_at FROM messages WHERE session_id=$1 ORDER BY created_at ASC',
+          [id],
+        )
+      ).rows,
+    ),
+  );
+});
 app.delete("/api/messages", async (_req, res) => {
   await tenant(res.locals.user.id, async (db) => {
     await revision(db, "UPDATE");
@@ -345,12 +391,76 @@ app.post(
     if (activeChats.has(owner) || activeChats.size >= 2)
       throw new HttpError(429, "One answer is already being prepared.");
     activeChats.add(owner);
+    const chat = await tenant(owner, async (db) => {
+      const current = await revision(db);
+      let sessionId = data.sessionId;
+      if (sessionId) {
+        const session = await db.query(
+          "SELECT id,document_id,revision FROM chat_sessions WHERE id=$1",
+          [sessionId],
+        );
+        if (!session.rowCount || session.rows[0].document_id !== (data.documentId ?? null))
+          throw new HttpError(404, "This chat session is unavailable.");
+        if (session.rows[0].revision !== current)
+          throw new HttpError(409, "Your document changed. Start a new chat.");
+      } else {
+        const prior = await db.query(
+          "SELECT id FROM chat_sessions WHERE document_id IS NOT DISTINCT FROM $1 AND revision=$2 ORDER BY updated_at DESC LIMIT 1",
+          [data.documentId ?? null, current],
+        );
+        sessionId = prior.rows[0]?.id;
+        if (!sessionId) {
+          sessionId = randomUUID();
+          await db.query(
+            "INSERT INTO chat_sessions(id,owner_id,document_id,title,revision) VALUES($1,$2,$3,'Previous conversation',$4)",
+            [sessionId, owner, data.documentId ?? null, current],
+          );
+        }
+      }
+      const turns = await db.query<{ question: string; answer: { text?: string } }>(
+        "SELECT question,answer FROM messages WHERE session_id=$1 ORDER BY created_at DESC LIMIT 4",
+        [sessionId],
+      );
+      return {
+        sessionId,
+        history: turns.rows.reverse().map((turn) => ({
+          question: turn.question.slice(0, 500),
+          answer: (turn.answer.text ?? "").slice(0, 800),
+        })),
+      };
+    }).catch((error: unknown) => {
+      activeChats.delete(owner);
+      throw error;
+    });
+    const streaming = req.get("accept")?.includes("text/event-stream") ?? false;
+    const sendEvent = (event: string, value: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`);
+    };
+    if (streaming) {
+      res.status(200).set({
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      });
+      res.flushHeaders();
+      sendEvent("start", { question: data.question, sessionId: chat.sessionId });
+    } else res.status(200).type("application/json");
+    const keepAlive = setInterval(() => {
+      if (res.destroyed || res.writableEnded) return;
+      if (streaming) res.write(": keep-alive\n\n");
+      else res.write(" \n");
+    }, 15000);
     try {
       const answer = await services.answerQuestion(
         owner,
         data.question,
         data.documentId,
         data.mode,
+        streaming
+          ? (text) => sendEvent("delta", { text })
+          : undefined,
+        chat.history,
       );
       await tenant(owner, async (db) => {
         const current = await revision(db);
@@ -365,28 +475,56 @@ app.post(
             409,
             "Your documents changed while answering. Please ask again.",
           );
+        const sessionCheck = await db.query(
+          "SELECT 1 FROM chat_sessions WHERE id=$1 AND revision=$2",
+          [chat.sessionId, current],
+        );
+        if (!sessionCheck.rowCount)
+          throw new HttpError(409, "This chat session has expired. Start a new chat.");
         const id = randomUUID();
         await db.query(
-          "INSERT INTO messages(id,owner_id,question,answer,revision) VALUES($1,$2,$3,$4,$5)",
-          [id, owner, data.question, JSON.stringify(answer), current],
+          "INSERT INTO messages(id,owner_id,session_id,question,answer,revision) VALUES($1,$2,$3,$4,$5,$6)",
+          [id, owner, chat.sessionId, data.question, JSON.stringify(answer), current],
         );
         await db.query(
-          "DELETE FROM messages WHERE id IN (SELECT id FROM messages ORDER BY created_at DESC OFFSET 100)",
+          "UPDATE chat_sessions SET title=CASE WHEN title='New chat' THEN left($2,64) ELSE title END,updated_at=now() WHERE id=$1",
+          [chat.sessionId, data.question],
         );
-        res.json({
+        await db.query(
+          "DELETE FROM messages WHERE id IN (SELECT id FROM messages WHERE session_id=$1 ORDER BY created_at DESC OFFSET 100)",
+          [chat.sessionId],
+        );
+        const result = {
           id,
+          sessionId: chat.sessionId,
           question: data.question,
           answer,
           created_at: new Date().toISOString(),
-        });
+        };
+        if (streaming) sendEvent("complete", result);
+        else res.end(JSON.stringify(result));
+        if (streaming) res.end();
       });
     } catch (e) {
-      if (e instanceof HttpError || e instanceof z.ZodError) throw e;
-      throw new HttpError(
-        503,
-        "The local model could not answer. Check that Ollama models are installed, or switch to matching passages.",
-      );
+      let failure: HttpError;
+      if (e instanceof HttpError) failure = e;
+      else if (e instanceof Error && e.name === "TimeoutError")
+        failure = new HttpError(
+          504,
+          "The local AI model took too long to answer. Try again with a shorter, more focused question.",
+        );
+      else
+        failure = new HttpError(
+          503,
+          "The local AI model could not generate an answer. Check the model status and try again.",
+        );
+      if (streaming && !res.destroyed) {
+        sendEvent("error", { error: failure.message });
+        res.end();
+      } else if (res.headersSent) res.end(JSON.stringify({ error: failure.message }));
+      else throw failure;
     } finally {
+      clearInterval(keepAlive);
       activeChats.delete(owner);
     }
   },
