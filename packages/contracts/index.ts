@@ -48,6 +48,7 @@ export type Message = {
 export type ChatSession = {
   id: string;
   document_id: string | null;
+  document_name: string | null;
   title: string;
   created_at: string;
   updated_at: string;

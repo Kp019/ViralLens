@@ -164,6 +164,7 @@ export default function Home() {
         revisionRef.current = user.revision;
         await refresh();
         setMessages(await api<Message[]>("/messages"));
+        setChatSessions(await api<ChatSession[]>("/sessions"));
       })
       .catch(() => {})
       .finally(() => setBoot(false));
@@ -200,16 +201,21 @@ export default function Home() {
     setQuestion("");
     setSessionLoading(true);
     try {
-      const sessions = await api<ChatSession[]>(
-        `/sessions?documentId=${encodeURIComponent(document.id)}`,
+      const sessions = await api<ChatSession[]>("/sessions");
+      const documentSessions = sessions.filter(
+        (session) => session.document_id === document.id,
       );
       const active =
-        sessions[0] ??
+        documentSessions[0] ??
         (await api<ChatSession>("/sessions", {
           method: "POST",
           body: JSON.stringify({ documentId: document.id }),
         }));
-      setChatSessions(sessions.length ? sessions : [active]);
+      setChatSessions(
+        documentSessions.length
+          ? sessions
+          : [active, ...sessions].slice(0, 100),
+      );
       setSessionId(active.id);
       setMessages(
         await api<Message[]>(`/sessions/${active.id}/messages`),
@@ -222,6 +228,8 @@ export default function Home() {
   }
   async function startNewChat() {
     if (!activeDocument) return;
+    setScope(activeDocument.id);
+    setView("chat");
     setSessionLoading(true);
     setError("");
     try {
@@ -240,8 +248,16 @@ export default function Home() {
     }
   }
   async function selectChatSession(session: ChatSession) {
+    const document = docs.find((item) => item.id === session.document_id);
+    if (!document) {
+      setError("The document for this chat is no longer available.");
+      return;
+    }
     setSessionLoading(true);
     setError("");
+    setActiveDocument(document);
+    setScope(document.id);
+    setView("chat");
     setMessages([]);
     setSessionId(session.id);
     setQuestion("");
@@ -252,6 +268,39 @@ export default function Home() {
       setSessionId(session.id);
       setMessages(history);
       setQuestion("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSessionLoading(false);
+    }
+  }
+  async function deleteChatSession(session: ChatSession) {
+    if (!window.confirm(`Delete “${session.title}”? This chat history will be removed.`))
+      return;
+    setSessionLoading(true);
+    setError("");
+    try {
+      await api(`/sessions/${session.id}`, { method: "DELETE" });
+      const remaining = chatSessions.filter((item) => item.id !== session.id);
+      setChatSessions(remaining);
+      if (sessionId === session.id) {
+        setMessages([]);
+        setSessionId(null);
+        const next = remaining.find(
+          (item) => item.document_id === activeDocument?.id,
+        );
+        if (next) {
+          setSessionId(next.id);
+          setMessages(await api<Message[]>(`/sessions/${next.id}/messages`));
+        } else if (activeDocument) {
+          const created = await api<ChatSession>("/sessions", {
+            method: "POST",
+            body: JSON.stringify({ documentId: activeDocument.id }),
+          });
+          setChatSessions((items) => [created, ...items]);
+          setSessionId(created.id);
+        }
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -273,6 +322,7 @@ export default function Home() {
       revisionRef.current = user.revision;
       await refresh();
       setMessages(await api<Message[]>("/messages"));
+      setChatSessions(await api<ChatSession[]>("/sessions"));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -538,12 +588,69 @@ export default function Home() {
       <a className="skip" href="#main-content">
         Skip to content
       </a>
+      <aside className="sidebar" aria-label="Workspace sidebar">
+        <a className="sidebar-brand" href="/">
+          <span className="logo"><BookOpen size={20} /></span>
+          ViralLens
+        </a>
+        <button
+          className={`sidebar-documents ${view === "documents" ? "active" : ""}`}
+          onClick={() => setView("documents")}
+        >
+          <FolderOpen size={17} /> Documents
+          <span>{docs.length}</span>
+        </button>
+        <section className="sidebar-history" aria-label="Chat history">
+          <div className="sidebar-history-heading">
+            <div>
+              <MessageSquare size={15} />
+              <strong>Chat history</strong>
+            </div>
+            <button
+              className="sidebar-new-chat"
+              aria-label="Start a new chat for the open document"
+              title={activeDocument ? "New chat" : "Open a document first"}
+              disabled={!activeDocument || sessionLoading || asking}
+              onClick={() => void startNewChat()}
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+          <div className="sidebar-session-list">
+            {chatSessions.length ? (
+              chatSessions.map((session) => (
+                <div className="sidebar-session-row" key={session.id}>
+                  <button
+                    className={`sidebar-session ${session.id === sessionId ? "selected" : ""}`}
+                    onClick={() => void selectChatSession(session)}
+                    disabled={sessionLoading || asking}
+                    aria-current={session.id === sessionId ? "page" : undefined}
+                  >
+                    <strong>{session.title || "New chat"}</strong>
+                    <small>{session.document_name ?? "Document chat"}</small>
+                  </button>
+                  <button
+                    className="sidebar-delete-session"
+                    title="Delete chat"
+                    aria-label={`Delete chat: ${session.title}`}
+                    disabled={sessionLoading || asking}
+                    onClick={() => void deleteChatSession(session)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))
+            ) : (
+              <p className="sidebar-history-empty">Your document chats will appear here.</p>
+            )}
+          </div>
+        </section>
+        <div className="sidebar-bottom">
+          <span><ShieldCheck size={15} /> Private, by design</span>
+        </div>
+      </aside>
       <main id="main-content" className="main">
         <header className="topbar">
-          <a className="brand topbar-brand" href="/">
-            <span className="logo"><BookOpen size={20} /></span>
-            ViralLens
-          </a>
           <div className="topbar-context" aria-label="Current location">
             <span>Workspace</span>
             <ChevronRight size={14} />
@@ -800,36 +907,6 @@ export default function Home() {
               </div>
               <div className="chat-controls">
                 <span className="answer-mode-label">Local AI answer</span>
-                <div className="session-actions">
-                  <button
-                    className="new-chat-button"
-                    onClick={() => void startNewChat()}
-                    disabled={!activeDocument || sessionLoading || asking}
-                  >
-                    <Plus size={15} /> New chat
-                  </button>
-                  {chatSessions.length ? (
-                    <details className="session-history">
-                      <summary>
-                        <MessageSquare size={14} /> History
-                        <span>{chatSessions.length}</span>
-                      </summary>
-                      <div className="session-list">
-                        {chatSessions.map((session) => (
-                          <button
-                            key={session.id}
-                            className={session.id === sessionId ? "selected" : ""}
-                            onClick={() => void selectChatSession(session)}
-                            disabled={sessionLoading || asking}
-                          >
-                            <strong>{session.title || "New chat"}</strong>
-                            <small>{date(session.updated_at)}</small>
-                          </button>
-                        ))}
-                      </div>
-                    </details>
-                  ) : null}
-                </div>
                 <button
                   className="model-status"
                   onClick={() => void checkModels()}

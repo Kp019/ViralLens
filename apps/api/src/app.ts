@@ -326,12 +326,14 @@ app.get("/api/messages", async (_req, res) =>
   ),
 );
 app.get("/api/sessions", async (req, res) => {
-  const documentId = z.uuid().parse(req.query.documentId);
+  const documentId = req.query.documentId
+    ? z.uuid().parse(req.query.documentId)
+    : null;
   res.json(
     await tenant(res.locals.user.id, async (db) =>
       (
         await db.query(
-          "SELECT id,document_id,title,created_at,updated_at FROM chat_sessions WHERE document_id=$1 ORDER BY updated_at DESC LIMIT 50",
+          'SELECT s.id,s.document_id,d.name AS document_name,s.title,s.created_at,s.updated_at FROM chat_sessions s LEFT JOIN documents d ON d.id=s.document_id WHERE ($1::uuid IS NULL OR s.document_id=$1) ORDER BY s.updated_at DESC LIMIT 100',
           [documentId],
         )
       ).rows,
@@ -341,22 +343,31 @@ app.get("/api/sessions", async (req, res) => {
 app.post("/api/sessions", async (req, res) => {
   const data = z.object({ documentId: z.uuid() }).parse(req.body);
   const session = await tenant(res.locals.user.id, async (db) => {
-    const document = await db.query(
-      "SELECT d.id FROM documents d JOIN versions v ON v.document_id=d.id AND v.version=d.current_version WHERE d.id=$1 AND v.status IN ('ready','partial')",
+    const document = await db.query<{ id: string; name: string }>(
+      "SELECT d.id,d.name FROM documents d JOIN versions v ON v.document_id=d.id AND v.version=d.current_version WHERE d.id=$1 AND v.status IN ('ready','partial')",
       [data.documentId],
     );
     if (!document.rowCount)
       throw new HttpError(404, "This document is not ready for chat.");
     const id = randomUUID();
     const current = await revision(db);
-    return (
+    const created = (
       await db.query(
         "INSERT INTO chat_sessions(id,owner_id,document_id,title,revision) VALUES($1,$2,$3,'New chat',$4) RETURNING id,document_id,title,created_at,updated_at",
         [id, res.locals.user.id, data.documentId, current],
       )
     ).rows[0];
+    return { ...created, document_name: document.rows[0].name };
   });
   res.status(201).json(session);
+});
+app.delete("/api/sessions/:id", async (req, res) => {
+  const id = z.uuid().parse(req.params.id);
+  const deleted = await tenant(res.locals.user.id, async (db) =>
+    db.query("DELETE FROM chat_sessions WHERE id=$1 RETURNING id", [id]),
+  );
+  if (!deleted.rowCount) throw new HttpError(404, "Chat session not found.");
+  res.json({ ok: true });
 });
 app.get("/api/sessions/:id/messages", async (req, res) => {
   const id = z.uuid().parse(req.params.id);
