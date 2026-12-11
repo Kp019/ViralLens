@@ -1,5 +1,13 @@
 import "dotenv/config";
 import { z } from "zod";
+const optionalEnv = z
+  .string()
+  .optional()
+  .transform((value) => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : undefined;
+  });
+
 export const config = z
   .object({
     DATABASE_URL: z
@@ -13,6 +21,12 @@ export const config = z
     OLLAMA_URL: z.string().url().default("http://127.0.0.1:11434"),
     AI_MODEL: z.string().default("llama3.2:3b"),
     EMBEDDING_MODEL: z.string().default("nomic-embed-text"),
+    OPENAI_API_KEY: optionalEnv,
+    ANTHROPIC_API_KEY: optionalEnv,
+    GEMINI_API_KEY: optionalEnv,
+    OPENROUTER_API_KEY: optionalEnv,
+    CUSTOM_LLM_URL: optionalEnv,
+    CUSTOM_LLM_API_KEY: optionalEnv,
     NODE_ENV: z.string().default("development"),
   })
   .parse(process.env);

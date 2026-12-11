@@ -6,11 +6,28 @@ export const credentials = z.object({
     .transform((s) => s.trim().toLowerCase()),
   password: z.string().min(12, "Use at least 12 characters.").max(128),
 });
+export const modelProviders = [
+  "ollama",
+  "openai",
+  "anthropic",
+  "gemini",
+  "openrouter",
+  "custom",
+] as const;
+export type ModelProvider = (typeof modelProviders)[number];
+export const modelNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[\w.:/@+-]+$/, "Model name contains unsupported characters.");
 export const questionSchema = z.object({
-  question: z.string().trim().min(3).max(2000),
+  question: z.string().trim().min(2).max(2000),
   documentId: z.uuid().optional(),
   sessionId: z.uuid().optional(),
   mode: z.enum(["ollama", "extractive"]).optional(),
+  provider: z.enum(modelProviders).optional(),
+  model: modelNameSchema.optional(),
 });
 export type DocumentRecord = {
   id: string;
@@ -35,6 +52,8 @@ export type Answer = {
   text: string;
   citations: Citation[];
   mode: "ollama" | "extractive";
+  provider?: ModelProvider;
+  model?: string;
   abstained: boolean;
   revision: number;
 };

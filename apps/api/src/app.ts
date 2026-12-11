@@ -14,10 +14,17 @@ import { pool, tenant, revision, invalidate, transaction } from "./db.js";
 import { config } from "./config.js";
 import {
   credentials,
+  modelNameSchema,
+  modelProviders,
   questionSchema,
 } from "../../../packages/contracts/index.js";
 import { answerQuestion } from "./retrieval.js";
-import { modelStatus } from "./ai.js";
+import {
+  listProviderModels,
+  modelStatus,
+  pullOllamaModel,
+  type ModelProvider,
+} from "./ai.js";
 class HttpError extends Error {
   constructor(
     public status: number,
@@ -39,6 +46,7 @@ const cookie = {
   maxAge: 7 * 86400000,
 };
 const activeChats = new Set<string>();
+const activePulls = new Set<string>();
 export const services = { answerQuestion };
 export const app = express();
 app.disable("x-powered-by");
@@ -138,6 +146,51 @@ app.get("/api/me", async (_req, res) => {
   );
   res.json({ ...res.locals.user, ...state, ai: await modelStatus() });
 });
+app.get(
+  "/api/models",
+  rateLimit({ windowMs: 60000, limit: 30 }),
+  async (req, res) => {
+    const provider = z
+      .enum(modelProviders)
+      .parse(req.query.provider) as ModelProvider;
+    const apiKey = req.get("x-provider-api-key") ?? "";
+    const baseUrl = req.get("x-provider-base-url") ?? "";
+    if (apiKey.length > 1000)
+      throw new HttpError(400, "That API key is too long.");
+    if (baseUrl.length > 500)
+      throw new HttpError(400, "That base URL is too long.");
+    try {
+      res.json({ models: await listProviderModels(provider, apiKey, baseUrl) });
+    } catch (error) {
+      if (error instanceof Error) throw new HttpError(400, error.message);
+      throw new HttpError(503, "Could not load models from this provider.");
+    }
+  },
+);
+app.post(
+  "/api/models/pull",
+  rateLimit({
+    windowMs: 60000,
+    limit: 5,
+    message: { error: "Please wait a minute before pulling another model." },
+  }),
+  async (req, res) => {
+    const { model } = z.object({ model: modelNameSchema }).parse(req.body);
+    const owner = res.locals.user.id as string;
+    if (activePulls.size >= 1)
+      throw new HttpError(429, "A local model download is already in progress.");
+    activePulls.add(owner);
+    try {
+      const models = await pullOllamaModel(model);
+      res.json({ model, models });
+    } catch (error) {
+      if (error instanceof Error) throw new HttpError(400, error.message);
+      throw new HttpError(503, "Could not pull the requested Ollama model.");
+    } finally {
+      activePulls.delete(owner);
+    }
+  },
+);
 app.post("/api/auth/logout", async (req, res) => {
   await pool.query("DELETE FROM sessions WHERE token_hash=$1", [
     hash(req.cookies.session),
@@ -398,6 +451,16 @@ app.post(
   }),
   async (req, res) => {
     const data = questionSchema.parse(req.body);
+    const providerApiKey = req.get("x-provider-api-key") ?? "";
+    const providerBaseUrl = req.get("x-provider-base-url") ?? "";
+    if (providerApiKey.length > 1000)
+      throw new HttpError(400, "That API key is too long.");
+    if (providerBaseUrl.length > 500)
+      throw new HttpError(400, "That base URL is too long.");
+    if (data.provider && data.provider !== "ollama" && !data.model)
+      throw new HttpError(400, "Choose a model before sending your question.");
+    if ((!data.provider || data.provider === "ollama") && data.model && /cloud/i.test(data.model))
+      throw new HttpError(400, "Cloud-backed Ollama model names are disabled.");
     const owner = res.locals.user.id as string;
     if (activeChats.has(owner) || activeChats.size >= 2)
       throw new HttpError(429, "One answer is already being prepared.");
@@ -472,6 +535,12 @@ app.post(
           ? (text) => sendEvent("delta", { text })
           : undefined,
         chat.history,
+        {
+          provider: data.provider,
+          model: data.model,
+          apiKey: providerApiKey,
+          baseUrl: providerBaseUrl,
+        },
       );
       await tenant(owner, async (db) => {
         const current = await revision(db);
@@ -522,8 +591,10 @@ app.post(
       else if (e instanceof Error && e.name === "TimeoutError")
         failure = new HttpError(
           504,
-          "The local AI model did not finish in time. Please try again.",
+          "The selected AI model did not finish in time. Please try again.",
         );
+      else if (e instanceof Error && data.provider && data.provider !== "ollama")
+        failure = new HttpError(503, e.message);
       else
         failure = new HttpError(
           503,

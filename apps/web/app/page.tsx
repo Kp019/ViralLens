@@ -5,12 +5,14 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import {
   ArrowUp,
   BookOpen,
   Check,
   ChevronRight,
+  Download,
   FileText,
   FolderOpen,
   LoaderCircle,
@@ -20,6 +22,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -30,11 +33,68 @@ import type {
   Message,
   ChatSession,
   Citation,
+  ModelProvider,
 } from "../../../packages/contracts";
+type ConfiguredProviders = {
+  openai: boolean;
+  anthropic: boolean;
+  gemini: boolean;
+  openrouter: boolean;
+  custom: boolean;
+  customKey: boolean;
+  customUrl: string;
+};
 type Me = {
   email: string;
   revision: number;
-  ai: { ready: boolean; mode: string; model: string };
+  ai: {
+    ready: boolean;
+    mode: string;
+    model: string;
+    models: string[];
+    configured?: ConfiguredProviders;
+  };
+};
+const providerLabel: Record<ModelProvider, string> = {
+  ollama: "Local models (Ollama)",
+  openai: "OpenAI (ChatGPT)",
+  anthropic: "Anthropic (Claude)",
+  gemini: "Google Gemini",
+  openrouter: "OpenRouter",
+  custom: "OpenAI-compatible",
+};
+const providerBadgeLabel: Record<ModelProvider, string> = {
+  ollama: "LOCAL",
+  openai: "OPENAI",
+  anthropic: "CLAUDE",
+  gemini: "GEMINI",
+  openrouter: "OPENROUTER",
+  custom: "CUSTOM",
+};
+const suggestedModels: Record<ModelProvider, string[]> = {
+  ollama: [
+    "llama3.2:3b",
+    "qwen2.5:3b",
+    "gemma3:4b",
+    "mistral:7b",
+    "deepseek-r1:7b",
+    "phi4-mini",
+  ],
+  openai: ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-4o", "o4-mini"],
+  anthropic: [
+    "claude-sonnet-4-20250514",
+    "claude-3-7-sonnet-latest",
+    "claude-3-5-haiku-latest",
+  ],
+  gemini: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+  openrouter: [
+    "openai/gpt-4o-mini",
+    "anthropic/claude-sonnet-4",
+    "google/gemini-2.5-flash",
+    "meta-llama/llama-3.3-70b-instruct",
+    "deepseek/deepseek-chat-v3-0324",
+  ],
+  custom: [],
 };
 type Source = Citation & { content: string };
 async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -53,7 +113,15 @@ async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   return data;
 }
 async function streamChatMessage(
-  payload: { question: string; documentId?: string; sessionId: string; mode: "ollama" },
+  payload: {
+    question: string;
+    documentId?: string;
+    sessionId: string;
+    mode: "ollama";
+    provider: ModelProvider;
+    model: string;
+  },
+  credentials: { apiKey?: string; baseUrl?: string },
   onDelta: (text: string) => void,
 ): Promise<Message> {
   const response = await fetch("/api/chat", {
@@ -61,6 +129,12 @@ async function streamChatMessage(
     headers: {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
+      ...(credentials.apiKey
+        ? { "X-Provider-Api-Key": credentials.apiKey }
+        : {}),
+      ...(credentials.baseUrl
+        ? { "X-Provider-Base-Url": credentials.baseUrl }
+        : {}),
     },
     body: JSON.stringify(payload),
   });
@@ -111,6 +185,152 @@ const size = (bytes: number) =>
   bytes < 1_000_000
     ? `${Math.round(bytes / 1000)} KB`
     : `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+function renderInlineContent(
+  text: string,
+  citations: Citation[],
+  onOpenSource?: (citation: Citation) => void,
+): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const tokenPattern = /(\*\*[^*]+\*\*|`[^`]+`|\[\d+\])/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+  while ((match = tokenPattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith("**") && token.endsWith("**")) {
+      nodes.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith("`") && token.endsWith("`")) {
+      nodes.push(<code key={key++}>{token.slice(1, -1)}</code>);
+    } else if (token.startsWith("[") && token.endsWith("]")) {
+      const citationNumber = Number(token.slice(1, -1));
+      const citation = citations[citationNumber - 1];
+      if (citation && onOpenSource) {
+        nodes.push(
+          <button
+            key={key++}
+            type="button"
+            className="inline-cite"
+            onClick={() => onOpenSource(citation)}
+            title={`View source: ${citation.name}, Page ${citation.page}`}
+            aria-label={`View source ${citationNumber}: ${citation.name}, page ${citation.page}`}
+          >
+            {citationNumber}
+          </button>,
+        );
+      } else {
+        nodes.push(token);
+      }
+    }
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}
+
+function FormattedAnswer({
+  text,
+  citations = [],
+  onOpenSource,
+  streaming = false,
+}: {
+  text: string;
+  citations?: Citation[];
+  onOpenSource?: (citation: Citation) => void;
+  streaming?: boolean;
+}) {
+  type Block =
+    | { type: "p"; lines: string[] }
+    | { type: "ul"; items: string[] }
+    | { type: "ol"; items: string[] };
+  const blocks: Block[] = [];
+  const rawLines = text.split(/\r?\n/);
+
+  for (const rawLine of rawLines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (blocks.length && blocks[blocks.length - 1].type === "p") {
+        blocks.push({ type: "p", lines: [] });
+      }
+      continue;
+    }
+    const bulletMatch = /^(?:•|-|\*)\s+(.*)$/.exec(line);
+    if (bulletMatch) {
+      const last = blocks[blocks.length - 1];
+      if (last?.type === "ul") last.items.push(bulletMatch[1]);
+      else blocks.push({ type: "ul", items: [bulletMatch[1]] });
+      continue;
+    }
+    const numberedMatch = /^\d+[.)]\s+(.*)$/.exec(line);
+    if (numberedMatch) {
+      const last = blocks[blocks.length - 1];
+      if (last?.type === "ol") last.items.push(numberedMatch[1]);
+      else blocks.push({ type: "ol", items: [numberedMatch[1]] });
+      continue;
+    }
+    const last = blocks[blocks.length - 1];
+    if (last?.type === "p") last.lines.push(line);
+    else blocks.push({ type: "p", lines: [line] });
+  }
+
+  const nonEmptyBlocks = blocks.filter((block) =>
+    block.type === "p" ? block.lines.length > 0 : block.items.length > 0,
+  );
+  const caret = streaming ? (
+    <span className="streaming-caret" aria-hidden="true" />
+  ) : null;
+
+  return (
+    <div className="answer-text" aria-live={streaming ? "polite" : undefined}>
+      {nonEmptyBlocks.map((block, blockIndex) => {
+        const isLastBlock = blockIndex === nonEmptyBlocks.length - 1;
+        if (block.type === "ul") {
+          return (
+            <ul className="answer-list" key={blockIndex}>
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>
+                  {renderInlineContent(item, citations, onOpenSource)}
+                  {isLastBlock && itemIndex === block.items.length - 1
+                    ? caret
+                    : null}
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.type === "ol") {
+          return (
+            <ol className="answer-list" key={blockIndex}>
+              {block.items.map((item, itemIndex) => (
+                <li key={itemIndex}>
+                  {renderInlineContent(item, citations, onOpenSource)}
+                  {isLastBlock && itemIndex === block.items.length - 1
+                    ? caret
+                    : null}
+                </li>
+              ))}
+            </ol>
+          );
+        }
+        return (
+          <p key={blockIndex}>
+            {renderInlineContent(
+              block.lines.join(" "),
+              citations,
+              onOpenSource,
+            )}
+            {isLastBlock ? caret : null}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
 export default function Home() {
   const [me, setMe] = useState<Me | null>(null),
     [boot, setBoot] = useState(true),
@@ -128,6 +348,29 @@ export default function Home() {
     [question, setQuestion] = useState("");
   const [streamingQuestion, setStreamingQuestion] = useState(""),
     [streamingAnswer, setStreamingAnswer] = useState("");
+  const [modelProvider, setModelProvider] = useState<ModelProvider>("ollama"),
+    [selectedModels, setSelectedModels] = useState<
+      Partial<Record<ModelProvider, string>>
+    >({
+      openai: suggestedModels.openai[0],
+      anthropic: suggestedModels.anthropic[0],
+      gemini: suggestedModels.gemini[0],
+      openrouter: suggestedModels.openrouter[0],
+    }),
+    [providerKeys, setProviderKeys] = useState<
+      Partial<Record<ModelProvider, string>>
+    >({}),
+    [customBaseUrl, setCustomBaseUrl] = useState(""),
+    [modelCatalogs, setModelCatalogs] = useState<
+      Partial<Record<ModelProvider, string[]>>
+    >({}),
+    [loadingModels, setLoadingModels] = useState(false),
+    [pullModelName, setPullModelName] = useState(""),
+    [pullingModel, setPullingModel] = useState(false),
+    [rememberKeys, setRememberKeys] = useState(false),
+    [modelError, setModelError] = useState(""),
+    [modelNotice, setModelNotice] = useState(""),
+    [settingsLoaded, setSettingsLoaded] = useState(false);
   const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
@@ -140,9 +383,109 @@ export default function Home() {
   const fileRef = useRef<HTMLInputElement>(null),
     sourceDialog = useRef<HTMLDialogElement>(null),
     deleteDialog = useRef<HTMLDialogElement>(null),
+    modelDialog = useRef<HTMLDialogElement>(null),
     revisionRef = useRef<number | null>(null),
     conversation = useRef<HTMLElement>(null),
     composer = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const loadSavedSettings = () => {
+      try {
+        const rawPrefs =
+          localStorage.getItem("virallens-model-prefs") ??
+          sessionStorage.getItem("virallens-model-settings");
+        let savedRememberKeys = false;
+        if (rawPrefs) {
+          const value = JSON.parse(rawPrefs) as {
+            provider?: ModelProvider;
+            models?: Partial<Record<ModelProvider, string>>;
+            keys?: Partial<Record<ModelProvider, string>>;
+            customBaseUrl?: string;
+            rememberKeys?: boolean;
+          };
+          if (value.provider && value.provider in providerLabel)
+            setModelProvider(value.provider);
+          if (value.models)
+            setSelectedModels((current) => ({ ...current, ...value.models }));
+          if (typeof value.customBaseUrl === "string")
+            setCustomBaseUrl(value.customBaseUrl);
+          if (typeof value.rememberKeys === "boolean") {
+            savedRememberKeys = value.rememberKeys;
+            setRememberKeys(value.rememberKeys);
+          }
+          if (value.keys) setProviderKeys(value.keys);
+        }
+        const rawKeys = savedRememberKeys
+          ? (localStorage.getItem("virallens-model-keys") ??
+            sessionStorage.getItem("virallens-model-keys"))
+          : sessionStorage.getItem("virallens-model-keys");
+        if (rawKeys) {
+          const parsedKeys = JSON.parse(rawKeys) as Partial<
+            Record<ModelProvider, string>
+          >;
+          setProviderKeys(parsedKeys);
+        }
+      } catch {
+        localStorage.removeItem("virallens-model-prefs");
+        localStorage.removeItem("virallens-model-keys");
+        sessionStorage.removeItem("virallens-model-keys");
+        sessionStorage.removeItem("virallens-model-settings");
+      }
+    };
+    loadSavedSettings();
+    setSettingsLoaded(true);
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key === "virallens-model-prefs" ||
+        event.key === "virallens-model-keys"
+      ) {
+        loadSavedSettings();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    localStorage.setItem(
+      "virallens-model-prefs",
+      JSON.stringify({
+        provider: modelProvider,
+        models: selectedModels,
+        customBaseUrl,
+        rememberKeys,
+      }),
+    );
+    const serializedKeys = JSON.stringify(providerKeys);
+    sessionStorage.setItem("virallens-model-keys", serializedKeys);
+    if (rememberKeys) {
+      localStorage.setItem("virallens-model-keys", serializedKeys);
+    } else {
+      localStorage.removeItem("virallens-model-keys");
+    }
+    sessionStorage.removeItem("virallens-model-settings");
+  }, [
+    modelProvider,
+    selectedModels,
+    providerKeys,
+    customBaseUrl,
+    rememberKeys,
+    settingsLoaded,
+  ]);
+  useEffect(() => {
+    if (!me) return;
+    setModelCatalogs((current) => ({ ...current, ollama: me.ai.models }));
+    setSelectedModels((current) => ({
+      ...current,
+      ollama:
+        current.ollama ||
+        (me.ai.models.includes(me.ai.model)
+          ? me.ai.model
+          : (me.ai.models[0] ?? me.ai.model)),
+    }));
+    if (me.ai.configured?.customUrl) {
+      setCustomBaseUrl((current) => current || me.ai.configured!.customUrl);
+    }
+  }, [me]);
   const refresh = useCallback(async () => {
     const data = await api<{ documents: DocumentRecord[]; revision: number }>(
       "/documents",
@@ -201,9 +544,8 @@ export default function Home() {
     setQuestion("");
     setSessionLoading(true);
     try {
-      const sessions = await api<ChatSession[]>("/sessions");
-      const documentSessions = sessions.filter(
-        (session) => session.document_id === document.id,
+      const documentSessions = await api<ChatSession[]>(
+        `/sessions?documentId=${document.id}`,
       );
       const active =
         documentSessions[0] ??
@@ -213,8 +555,8 @@ export default function Home() {
         }));
       setChatSessions(
         documentSessions.length
-          ? sessions
-          : [active, ...sessions].slice(0, 100),
+          ? documentSessions
+          : [active],
       );
       setSessionId(active.id);
       setMessages(
@@ -358,9 +700,52 @@ export default function Home() {
       if (fileRef.current) fileRef.current.value = "";
     }
   }
+  function hasServerKey(provider: ModelProvider) {
+    if (!me?.ai.configured) return false;
+    if (provider === "openai") return me.ai.configured.openai;
+    if (provider === "anthropic") return me.ai.configured.anthropic;
+    if (provider === "gemini") return me.ai.configured.gemini;
+    if (provider === "openrouter") return me.ai.configured.openrouter;
+    if (provider === "custom") return me.ai.configured.customKey;
+    return false;
+  }
+  function openModelDialog() {
+    setModelError("");
+    setModelNotice("");
+    if (modelDialog.current && !modelDialog.current.open) {
+      modelDialog.current.showModal();
+    }
+  }
   async function ask(e: FormEvent) {
     e.preventDefault();
     if (asking || !question.trim()) return;
+    const chosenModel = (selectedModels[modelProvider] ?? "").trim();
+    if (!chosenModel) {
+      setError("Choose or enter a model in AI settings before sending your question.");
+      openModelDialog();
+      return;
+    }
+    if (
+      modelProvider === "custom" &&
+      !customBaseUrl.trim() &&
+      !me?.ai.configured?.custom
+    ) {
+      setError("Enter a base URL for the OpenAI-compatible server first.");
+      openModelDialog();
+      return;
+    }
+    if (
+      modelProvider !== "ollama" &&
+      modelProvider !== "custom" &&
+      !providerKeys[modelProvider]?.trim() &&
+      !hasServerKey(modelProvider)
+    ) {
+      setError(
+        `Add your ${providerLabel[modelProvider]} API key before sending a question.`,
+      );
+      openModelDialog();
+      return;
+    }
     const text = question;
     setError("");
     setAsking(true);
@@ -373,6 +758,16 @@ export default function Home() {
           documentId: scope || undefined,
           sessionId: sessionId!,
           mode: "ollama",
+          provider: modelProvider,
+          model: chosenModel,
+        },
+        {
+          apiKey:
+            modelProvider === "ollama"
+              ? ""
+              : (providerKeys[modelProvider] ?? "").trim(),
+          baseUrl:
+            modelProvider === "custom" ? customBaseUrl.trim() : "",
         },
         (delta) => setStreamingAnswer((previous) => previous + delta),
       );
@@ -447,17 +842,98 @@ export default function Home() {
     }
   }
   async function checkModels() {
+    setModelError("");
+    setModelNotice("");
     try {
       const user = await api<Me>("/me");
       setMe(user);
       if (user.ai.ready) {
-        setNotice("Local models are ready. You can generate answers.");
-      } else
-        setNotice(
-          "The local AI model is not ready yet. Wait for the model download, then check again.",
+        setModelNotice("Local Ollama is ready. You can generate answers.");
+      } else {
+        setModelNotice(
+          "Local Ollama is not ready yet. Wait for downloads to finish or switch to another provider.",
         );
+      }
     } catch (e) {
-      setError((e as Error).message);
+      setModelError((e as Error).message);
+    }
+  }
+  async function loadProviderModels() {
+    setModelError("");
+    setModelNotice("");
+    setLoadingModels(true);
+    try {
+      const apiKey =
+        modelProvider === "ollama"
+          ? ""
+          : (providerKeys[modelProvider] ?? "").trim();
+      const baseUrl =
+        modelProvider === "custom" ? customBaseUrl.trim() : "";
+      const headers: Record<string, string> = {};
+      if (apiKey) headers["X-Provider-Api-Key"] = apiKey;
+      if (baseUrl) headers["X-Provider-Base-Url"] = baseUrl;
+      const data = await api<{ models: string[] }>(
+        `/models?provider=${modelProvider}`,
+        { headers },
+      );
+      setModelCatalogs((current) => ({
+        ...current,
+        [modelProvider]: data.models,
+      }));
+      setSelectedModels((current) => ({
+        ...current,
+        [modelProvider]: data.models.includes(current[modelProvider] ?? "")
+          ? current[modelProvider]
+          : (data.models[0] ?? current[modelProvider] ?? ""),
+      }));
+      if (!data.models.length) {
+        setModelError(
+          modelProvider === "ollama"
+            ? "No local chat models are installed yet. Pull an open-source model below."
+            : "No compatible chat models were returned. You can still type a model name if supported.",
+        );
+      } else {
+        setModelNotice(
+          `Loaded ${data.models.length} ${data.models.length === 1 ? "model" : "models"} from ${providerLabel[modelProvider]}.`,
+        );
+      }
+    } catch (e) {
+      setModelError((e as Error).message);
+    } finally {
+      setLoadingModels(false);
+    }
+  }
+  async function pullLocalModel() {
+    const target = pullModelName.trim();
+    if (!target || pullingModel) return;
+    setModelError("");
+    setPullingModel(true);
+    setModelNotice(
+      `Downloading ${target} into local Ollama. This can take a few minutes…`,
+    );
+    try {
+      const data = await api<{ model: string; models: string[] }>(
+        "/models/pull",
+        {
+          method: "POST",
+          body: JSON.stringify({ model: target }),
+        },
+      );
+      setModelCatalogs((current) => ({ ...current, ollama: data.models }));
+      const matched =
+        data.models.find(
+          (name) => name === data.model || name === `${data.model}:latest`,
+        ) ?? data.model;
+      setSelectedModels((current) => ({ ...current, ollama: matched }));
+      setPullModelName("");
+      setModelNotice(`Installed ${matched} and selected it for all chats.`);
+      const user = await api<Me>("/me");
+      setMe(user);
+    } catch (e) {
+      setModelError((e as Error).message);
+      setModelNotice("");
+    } finally {
+      setPullingModel(false);
     }
   }
   const alert = error ? (
@@ -618,32 +1094,43 @@ export default function Home() {
             </button>
           </div>
           <div className="sidebar-session-list">
-            {chatSessions.length ? (
-              chatSessions.map((session) => (
-                <div className="sidebar-session-row" key={session.id}>
-                  <button
-                    className={`sidebar-session ${session.id === sessionId ? "selected" : ""}`}
-                    onClick={() => void selectChatSession(session)}
-                    disabled={sessionLoading || asking}
-                    aria-current={session.id === sessionId ? "page" : undefined}
-                  >
-                    <strong>{session.title || "New chat"}</strong>
-                    <small>{session.document_name ?? "Document chat"}</small>
-                  </button>
-                  <button
-                    className="sidebar-delete-session"
-                    title="Delete chat"
-                    aria-label={`Delete chat: ${session.title}`}
-                    disabled={sessionLoading || asking}
-                    onClick={() => void deleteChatSession(session)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))
-            ) : (
-              <p className="sidebar-history-empty">Your document chats will appear here.</p>
-            )}
+            {(() => {
+              const documentChatSessions = activeDocument
+                ? chatSessions.filter(
+                    (session) => session.document_id === activeDocument.id,
+                  )
+                : [];
+              return documentChatSessions.length ? (
+                documentChatSessions.map((session) => (
+                  <div className="sidebar-session-row" key={session.id}>
+                    <button
+                      className={`sidebar-session ${session.id === sessionId ? "selected" : ""}`}
+                      onClick={() => void selectChatSession(session)}
+                      disabled={sessionLoading || asking}
+                      aria-current={
+                        session.id === sessionId ? "page" : undefined
+                      }
+                    >
+                      <strong>{session.title || "New chat"}</strong>
+                      <small>{date(session.updated_at)}</small>
+                    </button>
+                    <button
+                      className="sidebar-delete-session"
+                      title="Delete chat"
+                      aria-label={`Delete chat: ${session.title}`}
+                      disabled={sessionLoading || asking}
+                      onClick={() => void deleteChatSession(session)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <p className="sidebar-history-empty">
+                  Chats for this document will appear here.
+                </p>
+              );
+            })()}
           </div>
         </section>
         <div className="sidebar-bottom">
@@ -663,7 +1150,44 @@ export default function Home() {
             </strong>
           </div>
           <div className="topbar-actions">
-            <span className="local-badge"><span /> Local workspace</span>
+            {(() => {
+              const activeModelName = (
+                selectedModels[modelProvider] ??
+                (modelProvider === "ollama" ? me.ai.model : "")
+              ).trim();
+              const activeProviderReady =
+                modelProvider === "ollama"
+                  ? me.ai.ready || (modelCatalogs.ollama?.length ?? 0) > 0
+                  : modelProvider === "custom"
+                    ? Boolean(
+                        (customBaseUrl.trim() || me.ai.configured?.custom) &&
+                          activeModelName,
+                      )
+                    : Boolean(
+                        (providerKeys[modelProvider]?.trim() ||
+                          hasServerKey(modelProvider)) &&
+                          activeModelName,
+                      );
+              return (
+                <button
+                  type="button"
+                  className="global-model-trigger"
+                  onClick={() => openModelDialog()}
+                  title="Change global AI provider and model (applies to all chats)"
+                >
+                  <span
+                    className={
+                      activeProviderReady ? "ready-dot" : "pending-dot"
+                    }
+                  />
+                  <span className="global-model-name">
+                    {providerBadgeLabel[modelProvider]}
+                    {activeModelName ? ` · ${activeModelName}` : " · Select model"}
+                  </span>
+                  <SlidersHorizontal size={13} aria-hidden="true" />
+                </button>
+              );
+            })()}
             <div className="topbar-account">
               <span className="avatar">{me.email[0].toUpperCase()}</span>
               <span className="topbar-email" title={me.email}>{me.email}</span>
@@ -673,6 +1197,10 @@ export default function Home() {
                 onClick={async () => {
                   try {
                     await api("/auth/logout", { method: "POST" });
+                    sessionStorage.removeItem("virallens-model-settings");
+                    sessionStorage.removeItem("virallens-model-keys");
+                    localStorage.removeItem("virallens-model-keys");
+                    localStorage.removeItem("virallens-model-prefs");
                     window.location.assign("/");
                   } catch (e) {
                     setError((e as Error).message);
@@ -907,23 +1435,6 @@ export default function Home() {
                   </p>
                 </div>
               </div>
-              <div className="chat-controls">
-                <span className="answer-mode-label">Local AI answer</span>
-                <button
-                  className="model-status"
-                  onClick={() => void checkModels()}
-                >
-                  <span className={me.ai.ready ? "ready-dot" : "pending-dot"} />
-                  {me.ai.ready ? "Local model ready" : "Check local models"}
-                  <RefreshCw size={13} />
-                </button>
-              </div>
-              {!me.ai.ready ? (
-                <div className="model-note">
-                  The local AI model is not ready yet. Answers will be available
-                  when the model download is complete.
-                </div>
-              ) : null}
               <section
                 className="conversation"
                 aria-label="Conversation"
@@ -989,10 +1500,14 @@ export default function Home() {
                             <span>
                               {m.answer.mode === "extractive"
                                 ? "MATCHING PASSAGES"
-                                : "LOCAL AI"}
+                                : `${providerBadgeLabel[m.answer.provider ?? "ollama"] ?? "AI"}${m.answer.model ? ` · ${m.answer.model}` : ""}`}
                             </span>
                           </div>
-                          <p className="answer-text">{m.answer.text}</p>
+                          <FormattedAnswer
+                            text={m.answer.text}
+                            citations={m.answer.citations}
+                            onOpenSource={(citation) => void openSource(citation)}
+                          />
                           {m.answer.citations.length ? (
                             <details className="citations">
                               <summary>
@@ -1043,12 +1558,20 @@ export default function Home() {
                           </span>
                           <div>
                             <div className="answer-label">
-                              ViralLens <span>LOCAL AI</span>
+                              ViralLens{" "}
+                              <span>
+                                {providerBadgeLabel[modelProvider]}
+                                {selectedModels[modelProvider]
+                                  ? ` · ${selectedModels[modelProvider]}`
+                                  : ""}
+                              </span>
                             </div>
-                            <p className="answer-text" aria-live="polite">
-                              {streamingAnswer || "Finding relevant passages…"}
-                              <span className="streaming-caret" aria-hidden="true" />
-                            </p>
+                            <FormattedAnswer
+                              text={
+                                streamingAnswer || "Finding relevant passages…"
+                              }
+                              streaming
+                            />
                           </div>
                         </div>
                       </article>
@@ -1071,7 +1594,7 @@ export default function Home() {
                       : "Open a ready document to start asking questions"
                   }
                   rows={2}
-                  minLength={3}
+                  minLength={2}
                   maxLength={2000}
                   required
                   disabled={
@@ -1095,7 +1618,17 @@ export default function Home() {
                 />
                 <div>
                   <span>
-                    <ShieldCheck size={13} /> Private & local{" "}
+                    <ShieldCheck size={13} />{" "}
+                    {modelProvider === "ollama"
+                      ? `Local · ${selectedModels.ollama || me.ai.model}`
+                      : `${providerBadgeLabel[modelProvider]}${selectedModels[modelProvider] ? ` · ${selectedModels[modelProvider]}` : ""}`}
+                    <button
+                      type="button"
+                      className="composer-model-link"
+                      onClick={() => openModelDialog()}
+                    >
+                      Change model
+                    </button>
                     <span className="keyboard-hint">
                       · Enter to send · Shift + Enter for a new line
                     </span>
@@ -1108,10 +1641,12 @@ export default function Home() {
                       asking ||
                       sessionLoading ||
                       !sessionId ||
-                      !me.ai.ready ||
+                      (modelProvider === "ollama" &&
+                        !me.ai.ready &&
+                        !(modelCatalogs.ollama?.length)) ||
                       !activeDocument ||
                       !ready.some((d) => d.id === activeDocument.id) ||
-                      question.trim().length < 3
+                      question.trim().length < 2
                     }
                   >
                     {asking ? (
@@ -1224,6 +1759,299 @@ export default function Home() {
           <FileText size={17} />
           Open original PDF page
         </a>
+      </dialog>
+      <dialog
+        ref={modelDialog}
+        className="model-dialog"
+        aria-labelledby="model-settings-title"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            modelDialog.current?.close();
+          }
+        }}
+      >
+        <div className="dialog-heading">
+          <span className="eyebrow">GLOBAL AI SETTINGS</span>
+          <button
+            type="button"
+            aria-label="Close AI settings"
+            onClick={() => modelDialog.current?.close()}
+          >
+            <X size={21} />
+          </button>
+        </div>
+        <h2 id="model-settings-title">AI provider &amp; model</h2>
+        <p className="model-dialog-subtitle">
+          Applies globally across all documents and chats in your workspace.
+        </p>
+        <div className="model-dialog-body">
+          <label className="model-field">
+            Provider
+            <select
+              value={modelProvider}
+              onChange={(event) => {
+                setModelProvider(event.target.value as ModelProvider);
+                setModelError("");
+                setModelNotice("");
+              }}
+            >
+              {Object.entries(providerLabel).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {modelProvider === "custom" ? (
+            <label className="model-field">
+              Base URL
+              <input
+                type="url"
+                maxLength={500}
+                autoComplete="off"
+                spellCheck={false}
+                value={customBaseUrl}
+                onChange={(event) => {
+                  setCustomBaseUrl(event.target.value);
+                  setModelCatalogs((current) => ({ ...current, custom: [] }));
+                }}
+                placeholder="http://127.0.0.1:1234/v1 or https://api.groq.com/openai/v1"
+              />
+            </label>
+          ) : null}
+          {modelProvider !== "ollama" ? (
+            <div className="model-field-row">
+              <label className="model-field">
+                {modelProvider === "custom" ? "API key (optional)" : "API key"}
+                <input
+                  type="password"
+                  maxLength={1000}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={providerKeys[modelProvider] ?? ""}
+                  onChange={(event) => {
+                    setProviderKeys((current) => ({
+                      ...current,
+                      [modelProvider]: event.target.value,
+                    }));
+                    setModelCatalogs((current) => ({
+                      ...current,
+                      [modelProvider]: [],
+                    }));
+                  }}
+                  placeholder={
+                    hasServerKey(modelProvider)
+                      ? "Server key configured (paste to override)"
+                      : modelProvider === "custom"
+                        ? "Optional for local servers (LM Studio, vLLM, llama.cpp)"
+                        : `Paste ${providerLabel[modelProvider]} API key`
+                  }
+                />
+              </label>
+              {providerKeys[modelProvider] ? (
+                <button
+                  type="button"
+                  className="load-models"
+                  onClick={() => {
+                    setProviderKeys((current) => ({
+                      ...current,
+                      [modelProvider]: "",
+                    }));
+                    setModelCatalogs((current) => ({
+                      ...current,
+                      [modelProvider]: [],
+                    }));
+                  }}
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="model-field-row">
+            <label className="model-field">
+              Model
+              {(() => {
+                const loaded = modelCatalogs[modelProvider] ?? [];
+                const options = loaded.length
+                  ? loaded
+                  : suggestedModels[modelProvider];
+                const useInput =
+                  modelProvider === "openrouter" ||
+                  modelProvider === "custom" ||
+                  options.length > 50;
+                if (useInput) {
+                  return (
+                    <>
+                      <input
+                        type="text"
+                        list={`global-models-${modelProvider}`}
+                        maxLength={128}
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={selectedModels[modelProvider] ?? ""}
+                        onChange={(event) =>
+                          setSelectedModels((current) => ({
+                            ...current,
+                            [modelProvider]: event.target.value,
+                          }))
+                        }
+                        placeholder={
+                          modelProvider === "custom"
+                            ? "Load or type model ID"
+                            : "Search or type model ID"
+                        }
+                      />
+                      <datalist id={`global-models-${modelProvider}`}>
+                        {options.map((name) => (
+                          <option key={name} value={name} />
+                        ))}
+                      </datalist>
+                    </>
+                  );
+                }
+                const currentValue = selectedModels[modelProvider] ?? "";
+                const selectOptions =
+                  currentValue && !options.includes(currentValue)
+                    ? [currentValue, ...options]
+                    : options;
+                return (
+                  <select
+                    value={currentValue}
+                    onChange={(event) =>
+                      setSelectedModels((current) => ({
+                        ...current,
+                        [modelProvider]: event.target.value,
+                      }))
+                    }
+                    disabled={!selectOptions.length}
+                  >
+                    {!selectOptions.length ? (
+                      <option value="" disabled>
+                        Load or download a model
+                      </option>
+                    ) : null}
+                    {selectOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                );
+              })()}
+            </label>
+            <button
+              type="button"
+              className="load-models"
+              onClick={() => void loadProviderModels()}
+              disabled={loadingModels || pullingModel}
+            >
+              <RefreshCw
+                size={13}
+                className={loadingModels ? "spin" : ""}
+              />
+              {loadingModels ? "Loading" : "Load models"}
+            </button>
+          </div>
+          {modelProvider !== "ollama" ? (
+            <label className="model-checkbox">
+              <input
+                type="checkbox"
+                checked={rememberKeys}
+                onChange={(event) => setRememberKeys(event.target.checked)}
+              />
+              <span>
+                Remember API keys across tabs in this browser (cleared on sign
+                out)
+              </span>
+            </label>
+          ) : (
+            <div className="model-ollama-section">
+              <div className="model-ollama-header">
+                <span>
+                  <span
+                    className={me.ai.ready ? "ready-dot" : "pending-dot"}
+                  />{" "}
+                  {me.ai.ready
+                    ? "Local Ollama ready"
+                    : "Local Ollama not ready yet"}
+                </span>
+                <button
+                  type="button"
+                  className="load-models"
+                  onClick={() => void checkModels()}
+                >
+                  Check local
+                </button>
+              </div>
+              <div className="model-field-row">
+                <label className="model-field">
+                  Download open-source model into Ollama
+                  <input
+                    type="text"
+                    list="global-ollama-suggested"
+                    maxLength={128}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={pullModelName}
+                    onChange={(event) => setPullModelName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void pullLocalModel();
+                      }
+                    }}
+                    placeholder="e.g. qwen2.5:3b, mistral:7b, gemma3:4b"
+                    disabled={pullingModel}
+                  />
+                  <datalist id="global-ollama-suggested">
+                    {suggestedModels.ollama.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </label>
+                <button
+                  type="button"
+                  className="load-models"
+                  onClick={() => void pullLocalModel()}
+                  disabled={pullingModel || !pullModelName.trim()}
+                >
+                  <Download
+                    size={13}
+                    className={pullingModel ? "spin" : ""}
+                  />
+                  {pullingModel ? "Downloading…" : "Download"}
+                </button>
+              </div>
+            </div>
+          )}
+          {modelError ? (
+            <p className="model-error" role="alert">
+              {modelError}
+            </p>
+          ) : null}
+          {modelNotice ? (
+            <p className="model-success" role="status">
+              {modelNotice}
+            </p>
+          ) : null}
+          <p className="model-privacy-note">
+            {modelProvider === "ollama"
+              ? "Local Ollama runs open-source models completely on your machine. You can switch models anytime."
+              : modelProvider === "custom"
+                ? "Connect LM Studio, vLLM, llama.cpp, Groq, DeepSeek, or any OpenAI-compatible server. API keys are never saved to the database."
+                : `${hasServerKey(modelProvider) && !providerKeys[modelProvider]?.trim() ? "Using the API key configured on this server. " : "API keys stay in your browser and are never saved to the database. "}The provider receives your question, recent chat, and retrieved passages; API usage may be billed.`}
+          </p>
+        </div>
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => modelDialog.current?.close()}
+          >
+            Done
+          </button>
+        </div>
       </dialog>
     </div>
   );

@@ -11,11 +11,30 @@ export async function POST(request: Request) {
         Accept: "text/event-stream",
         Origin: request.headers.get("origin") ?? new URL(request.url).origin,
         Cookie: request.headers.get("cookie") ?? "",
+        ...(request.headers.get("x-provider-api-key")
+          ? { "X-Provider-Api-Key": request.headers.get("x-provider-api-key")! }
+          : {}),
+        ...(request.headers.get("x-provider-base-url")
+          ? {
+              "X-Provider-Base-Url": request.headers.get("x-provider-base-url")!,
+            }
+          : {}),
       },
       body: await request.arrayBuffer(),
       cache: "no-store",
       signal: request.signal,
     });
+
+    if (!upstream.ok) {
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: {
+          "Content-Type":
+            upstream.headers.get("content-type") ?? "application/json",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
 
     return new Response(upstream.body, {
       status: upstream.status,

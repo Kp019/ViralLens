@@ -2,7 +2,7 @@
 
 Private document chat with page-level evidence, built from scratch with TypeScript, Next.js, Tailwind CSS, Express, PostgreSQL/pgvector and local Ollama models.
 
-**All document processing stays on your machine.** No cloud inference API or API key is used. Model/container/package downloads need internet during initial setup; after those downloads, answering and indexing are local.
+**Document storage and indexing stay on your machine.** Chat defaults to local Ollama open-source models (you can switch between installed models or pull new ones from the chat toolbar). You can also connect **OpenAI (ChatGPT)**, **Anthropic (Claude)**, **Google Gemini**, **OpenRouter**, or any **OpenAI-compatible endpoint** (such as LM Studio, vLLM, llama.cpp, Groq, or DeepSeek) using either a per-tab API key or optional server-side environment variables. Cloud providers receive the question, recent chat context, and retrieved document passages; their API usage may be billed by the provider.
 
 ## Run with Docker
 
@@ -12,7 +12,7 @@ Prerequisites: Docker Engine/Desktop with Compose, approximately 8 GB available 
 docker compose up --build
 ```
 
-Open http://localhost:3000 and create an account. The pinned Ollama container is version 0.24.0. The first run downloads `llama3.2:3b` and `nomic-embed-text`; this can take several minutes. The interface remains usable while models download. In Chat, **Matching passages** returns clearly labeled source excerpts without generation. Select **Local AI answer** after **Check local models** reports readiness. If documents were uploaded before embeddings became available, use their **Reindex** action to enable semantic search.
+Open http://localhost:3000 and create an account. The pinned Ollama container is version 0.24.0. The first run downloads `llama3.2:3b` and `nomic-embed-text`; this can take several minutes. Click the global **AI model** selector in the top bar from any screen to configure the provider and model for all document chats: **Local models (Ollama)** (switch installed models or download new open-source models), **OpenAI (ChatGPT)**, **Anthropic (Claude)**, **Google Gemini**, **OpenRouter**, or **OpenAI-compatible** (e.g., LM Studio, vLLM, llama.cpp, Groq, DeepSeek). Provider preferences apply globally across chats and tabs; API keys stay in the browser (cleared on sign-out) and are never stored in chat history or the database, or can be preconfigured via `.env`. Local Ollama continues to handle document embeddings and indexing (with automatic full-text fallback when Ollama embeddings are unavailable).
 
 Only the web application and development database are published, both on loopback. Do not expose this local configuration to the public internet. It deliberately uses a documented local-only database password and HTTP cookies; an HTTPS deployment automatically uses Secure cookies when `APP_ORIGIN` is HTTPS. Docker volumes preserve documents, accounts and models across restarts.
 
@@ -39,7 +39,7 @@ npm run dev
 
 The web app listens at port 3000, API at 4000, and local Ollama at 11434. Use `localhost:3000`, not another hostname, because mutating requests enforce `APP_ORIGIN`. The Next.js rewrite keeps the browser on one origin. `AI_MODE=extractive` disables embeddings/generation for deterministic tests; it is not represented as generative RAG.
 
-Environment variables are documented in `.env.example`: `DATABASE_URL`, `APP_ORIGIN`, `PORT`, `AI_MODE`, `OLLAMA_URL`, `AI_MODEL`, `EMBEDDING_MODEL`. `OLLAMA_URL` only permits loopback or the Docker service name `ollama`. There is no remote-provider escape hatch. Changing the embedding model requires a 768-dimensional compatible model and reindexing every document; changing its dimensions also requires a schema migration.
+Environment variables are documented in `.env.example`: `DATABASE_URL`, `APP_ORIGIN`, `PORT`, `AI_MODE`, `OLLAMA_URL`, `AI_MODEL`, `EMBEDDING_MODEL`, plus optional provider credentials `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CUSTOM_LLM_URL`, and `CUSTOM_LLM_API_KEY`. `OLLAMA_URL` only permits loopback or the Docker service name `ollama`. Changing the embedding model requires a 768-dimensional compatible model and reindexing every document; changing its dimensions also requires a schema migration.
 
 ## Core workflow
 
