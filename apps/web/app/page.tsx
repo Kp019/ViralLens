@@ -17,6 +17,7 @@ import {
   FolderOpen,
   LoaderCircle,
   LogOut,
+  Menu,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -379,14 +380,111 @@ export default function Home() {
     [uploading, setUploading] = useState(false),
     [replace, setReplace] = useState<DocumentRecord | null>(null),
     [deleteDoc, setDeleteDoc] = useState<DocumentRecord | null>(null),
-    [source, setSource] = useState<Source | null>(null);
+    [source, setSource] = useState<Source | null>(null),
+    [drawerOpen, setDrawerOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null),
     sourceDialog = useRef<HTMLDialogElement>(null),
     deleteDialog = useRef<HTMLDialogElement>(null),
     modelDialog = useRef<HTMLDialogElement>(null),
+    mobileDrawerDialog = useRef<HTMLDialogElement>(null),
+    mobileDrawerScroller = useRef<HTMLDivElement>(null),
+    mobileDrawerSheet = useRef<HTMLElement>(null),
     revisionRef = useRef<number | null>(null),
     conversation = useRef<HTMLElement>(null),
     composer = useRef<HTMLTextAreaElement>(null);
+
+  const openMobileDrawer = useCallback(async () => {
+    const dialog = mobileDrawerDialog.current;
+    const scroller = mobileDrawerScroller.current;
+    if (!dialog || !scroller || dialog.open) return;
+    dialog.showModal();
+    if (
+      typeof CSS === "undefined" ||
+      !CSS.supports("scroll-initial-target", "nearest")
+    ) {
+      scroller.scrollTo({ left: scroller.offsetWidth, behavior: "instant" });
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    }
+    scroller.scrollTo({ left: 0, behavior: "auto" });
+  }, []);
+
+  const closeMobileDrawer = useCallback(() => {
+    const dialog = mobileDrawerDialog.current;
+    const scroller = mobileDrawerScroller.current;
+    if (!dialog?.open) return;
+    if (!scroller || scroller.offsetWidth === 0) {
+      dialog.close();
+      setDrawerOpen(false);
+      return;
+    }
+    scroller.scrollTo({ left: scroller.offsetWidth, behavior: "auto" });
+  }, []);
+
+  useEffect(() => {
+    const dialog = mobileDrawerDialog.current;
+    const scroller = mobileDrawerScroller.current;
+    const sheet = mobileDrawerSheet.current;
+    if (!dialog || !scroller || !sheet || view !== "chat") return;
+
+    const visibleThreshold = Math.max(
+      0.001,
+      1 / Math.max(window.innerWidth, 320),
+    );
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (!entry) return;
+        if (entry.intersectionRatio < visibleThreshold && dialog.open) {
+          dialog.close();
+          setDrawerOpen(false);
+        } else if (entry.intersectionRatio >= 0.99 && dialog.open) {
+          setDrawerOpen(true);
+        }
+      },
+      { root: dialog, threshold: [visibleThreshold, 0.99] },
+    );
+    observer.observe(sheet);
+
+    const handleScroll = () => {
+      if (!sheet.offsetWidth) return;
+      const ratio = Math.max(
+        0,
+        Math.min(1, 1 - scroller.scrollLeft / sheet.offsetWidth),
+      );
+      dialog.style.setProperty("--drawer-backdrop", String(ratio));
+    };
+    const needsBackdropFallback =
+      typeof CSS === "undefined" ||
+      !CSS.supports("animation-timeline: scroll()");
+    if (needsBackdropFallback) {
+      scroller.addEventListener("scroll", handleScroll, { passive: true });
+    }
+
+    const handleCancel = (event: Event) => {
+      if (event.cancelable) {
+        event.preventDefault();
+        closeMobileDrawer();
+      } else {
+        setDrawerOpen(false);
+      }
+    };
+    const handleClose = () => {
+      setDrawerOpen(false);
+    };
+    dialog.addEventListener("cancel", handleCancel);
+    dialog.addEventListener("close", handleClose);
+
+    return () => {
+      observer.disconnect();
+      if (needsBackdropFallback) {
+        scroller.removeEventListener("scroll", handleScroll);
+      }
+      dialog.removeEventListener("cancel", handleCancel);
+      dialog.removeEventListener("close", handleClose);
+    };
+  }, [view, closeMobileDrawer]);
   useEffect(() => {
     const loadSavedSettings = () => {
       try {
@@ -1059,95 +1157,171 @@ export default function Home() {
         </section>
       </main>
     );
+  const renderSidebarContent = (isMobileDrawer: boolean) => {
+    const documentChatSessions = activeDocument
+      ? chatSessions.filter(
+          (session) => session.document_id === activeDocument.id,
+        )
+      : [];
+    return (
+      <>
+        <div className="sidebar-header-row">
+          <a className="sidebar-brand" href="/">
+            <span className="logo"><BookOpen size={20} aria-hidden="true" /></span>
+            ViralLens
+          </a>
+          {isMobileDrawer ? (
+            <button
+              type="button"
+              className="mobile-drawer-close"
+              aria-label="Close chat history menu"
+              autoFocus
+              onClick={closeMobileDrawer}
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className="sidebar-documents"
+          onClick={() => {
+            if (isMobileDrawer) closeMobileDrawer();
+            setView("documents");
+          }}
+        >
+          <FolderOpen size={17} aria-hidden="true" /> Documents
+          <span>{docs.length}</span>
+        </button>
+        <section className="sidebar-history" aria-label="Chat history">
+          <div className="sidebar-history-heading">
+            <div>
+              <MessageSquare size={15} aria-hidden="true" />
+              <strong>Chat history</strong>
+            </div>
+            <button
+              type="button"
+              className="sidebar-new-chat"
+              aria-label="Start a new chat for the open document"
+              title={activeDocument ? "New chat" : "Open a document first"}
+              disabled={!activeDocument || sessionLoading || asking}
+              onClick={() => {
+                if (isMobileDrawer) closeMobileDrawer();
+                void startNewChat();
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="sidebar-session-list">
+            {documentChatSessions.length ? (
+              documentChatSessions.map((session) => (
+                <div className="sidebar-session-row" key={session.id}>
+                  <button
+                    type="button"
+                    className={`sidebar-session ${session.id === sessionId ? "selected" : ""}`}
+                    onClick={() => {
+                      if (isMobileDrawer) closeMobileDrawer();
+                      void selectChatSession(session);
+                    }}
+                    disabled={sessionLoading || asking}
+                    aria-current={
+                      session.id === sessionId ? "page" : undefined
+                    }
+                  >
+                    <strong>{session.title || "New chat"}</strong>
+                    <small>{date(session.updated_at)}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="sidebar-delete-session"
+                    title="Delete chat"
+                    aria-label={`Delete chat: ${session.title}`}
+                    disabled={sessionLoading || asking}
+                    onClick={() => void deleteChatSession(session)}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              ))
+            ) : (
+              <p className="sidebar-history-empty">
+                Chats for this document will appear here.
+              </p>
+            )}
+          </div>
+        </section>
+        <div className="sidebar-bottom">
+          <span><ShieldCheck size={15} aria-hidden="true" /> Private, by design</span>
+        </div>
+      </>
+    );
+  };
   return (
     <div className={`workspace ${view === "chat" ? "chat-workspace" : ""}`}>
       <a className="skip" href="#main-content">
         Skip to content
       </a>
       {view === "chat" ? (
-      <aside className="sidebar" aria-label="Workspace sidebar">
-        <a className="sidebar-brand" href="/">
-          <span className="logo"><BookOpen size={20} /></span>
-          ViralLens
-        </a>
-        <button
-          className="sidebar-documents"
-          onClick={() => setView("documents")}
-        >
-          <FolderOpen size={17} /> Documents
-          <span>{docs.length}</span>
-        </button>
-        <section className="sidebar-history" aria-label="Chat history">
-          <div className="sidebar-history-heading">
-            <div>
-              <MessageSquare size={15} />
-              <strong>Chat history</strong>
+        <>
+          <aside className="sidebar" aria-label="Workspace sidebar">
+            {renderSidebarContent(false)}
+          </aside>
+          <dialog
+            ref={mobileDrawerDialog}
+            id="mobile-chat-drawer"
+            className="mobile-drawer"
+            aria-label="Workspace navigation and chat history"
+            onClick={(event) => {
+              if (
+                mobileDrawerSheet.current &&
+                !mobileDrawerSheet.current.contains(event.target as Node)
+              ) {
+                closeMobileDrawer();
+              }
+            }}
+          >
+            <div ref={mobileDrawerScroller} className="mobile-drawer-scroller">
+              <nav
+                ref={mobileDrawerSheet}
+                className="mobile-drawer-sheet"
+                aria-label="Mobile chat navigation"
+              >
+                {renderSidebarContent(true)}
+              </nav>
             </div>
-            <button
-              className="sidebar-new-chat"
-              aria-label="Start a new chat for the open document"
-              title={activeDocument ? "New chat" : "Open a document first"}
-              disabled={!activeDocument || sessionLoading || asking}
-              onClick={() => void startNewChat()}
-            >
-              <Plus size={16} />
-            </button>
-          </div>
-          <div className="sidebar-session-list">
-            {(() => {
-              const documentChatSessions = activeDocument
-                ? chatSessions.filter(
-                    (session) => session.document_id === activeDocument.id,
-                  )
-                : [];
-              return documentChatSessions.length ? (
-                documentChatSessions.map((session) => (
-                  <div className="sidebar-session-row" key={session.id}>
-                    <button
-                      className={`sidebar-session ${session.id === sessionId ? "selected" : ""}`}
-                      onClick={() => void selectChatSession(session)}
-                      disabled={sessionLoading || asking}
-                      aria-current={
-                        session.id === sessionId ? "page" : undefined
-                      }
-                    >
-                      <strong>{session.title || "New chat"}</strong>
-                      <small>{date(session.updated_at)}</small>
-                    </button>
-                    <button
-                      className="sidebar-delete-session"
-                      title="Delete chat"
-                      aria-label={`Delete chat: ${session.title}`}
-                      disabled={sessionLoading || asking}
-                      onClick={() => void deleteChatSession(session)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <p className="sidebar-history-empty">
-                  Chats for this document will appear here.
-                </p>
-              );
-            })()}
-          </div>
-        </section>
-        <div className="sidebar-bottom">
-          <span><ShieldCheck size={15} /> Private, by design</span>
-        </div>
-      </aside>
+          </dialog>
+        </>
       ) : null}
       <main id="main-content" className="main">
         <header className="topbar">
-          <div className="topbar-context" aria-label="Current location">
-            <span>Workspace</span>
-            <ChevronRight size={14} />
-            <strong>
-              {view === "documents"
-                ? "Documents"
-                : (activeDocument?.name ?? "Document chat")}
-            </strong>
+          <div className="topbar-left">
+            {view === "chat" ? (
+              <button
+                type="button"
+                className="mobile-menu-trigger"
+                aria-label="Open chat history and menu"
+                aria-expanded={drawerOpen}
+                aria-controls="mobile-chat-drawer"
+                onClick={() => void openMobileDrawer()}
+              >
+                <Menu size={20} aria-hidden="true" />
+              </button>
+            ) : (
+              <a className="brand topbar-brand mobile-only-brand" href="/">
+                <span className="logo"><BookOpen size={18} aria-hidden="true" /></span>
+                ViralLens
+              </a>
+            )}
+            <div className="topbar-context" aria-label="Current location">
+              <span>Workspace</span>
+              <ChevronRight size={14} aria-hidden="true" />
+              <strong>
+                {view === "documents"
+                  ? "Documents"
+                  : (activeDocument?.name ?? "Document chat")}
+              </strong>
+            </div>
           </div>
           <div className="topbar-actions">
             {(() => {
