@@ -36,7 +36,10 @@ const claimTerms = (s: string) =>
         .replace(/(?:ing|ed)$/, "")
         .replace(/s$/, ""),
     )
-    .filter((term) => term.length > 2 && !questionWords.has(term));
+    .filter(
+      (term) =>
+        (term.length > 2 || /\d/.test(term)) && !questionWords.has(term),
+    );
 function repeatsClaim(a: string, b: string) {
   const left = new Set(claimTerms(a));
   const right = new Set(claimTerms(b));
@@ -154,16 +157,17 @@ export function validateClaims(
     const matchingEvidence = normalizedQuote
       ? evidence.filter((e) => quoteText(e.content).includes(normalizedQuote))
       : [];
-    const quotedSource =
-      matchingEvidence.find((e) => e.id === claim.sourceId) ??
-      matchingEvidence[0];
     const selectedSource = evidence.find((e) => e.id === claim.sourceId);
+    const quotedSource = selectedSource
+      ? (matchingEvidence.find((e) => e.id === claim.sourceId) ??
+        matchingEvidence[0])
+      : undefined;
     const source =
       quotedSource ??
       (selectedSource && answerSupportedBySource(claim.text, selectedSource)
         ? selectedSource
         : undefined);
-    if (!source || (!quotedSource && !selectedSource))
+    if (!source)
       return {
         text: "I couldn’t verify the answer against your documents. Please try a more specific question.",
         citations: [],

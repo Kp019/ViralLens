@@ -45,12 +45,12 @@ Environment variables are documented in `.env.example`: `DATABASE_URL`, `APP_ORI
 
 1. Sign up using email and a password of at least 12 characters. Sign in/out with persistent, revocable sessions.
 2. Upload a digital PDF (20 MB, 200 pages; 20 documents per account). Wait for queued/processing/ready status. Failed or partially readable files explain what happened.
-3. Ask about all ready documents or one document. Local AI uses retrieved evidence; matching-passages mode returns verbatim excerpts.
-4. Inspect numbered citation buttons: file, version, page, quote, surrounding evidence, and an authorized link to the original PDF.
+3. Open a ready document to chat, manage multiple chat sessions in the sidebar, and switch providers/models globally from the top bar. Local Ollama runs by default; matching-passages mode returns verbatim excerpts.
+4. Inspect inline numbered citation badges (`[1]`, `[2]`) or expand **Sources**: file, version, page, exact quoted passage, surrounding evidence, and a sandboxed authorized link to the original PDF.
 5. Replace a file explicitly. Old evidence becomes unavailable immediately. A failed replacement does **not** silently restore an old version; upload a corrected replacement instead.
 6. Delete a file. Its PDF bytes, versions, chunks, embeddings and all of the account's stored conversation history are deleted transactionally. The UI invalidates open sources/history when the corpus revision changes.
 
-Replacing, deleting, reindexing or publishing an ingested document clears history. This intentionally conservative choice avoids retaining stale or derived content; multi-conversation preservation is a future improvement.
+Replacing, deleting, reindexing or publishing an ingested document clears stored conversation sessions. This intentionally conservative choice avoids retaining stale or derived content across corpus changes; selective cross-version history preservation is deferred until dependency tracking is built.
 
 ## Architecture and files
 
@@ -69,7 +69,22 @@ The browser never queries the database or Ollama directly. Auth derives ownershi
 
 Raw PDFs are stored as PostgreSQL `bytea`, rather than a separate filesystem/object store. For this bounded local release, keeping raw and derived data in one transaction substantially simplifies deletion and replacement correctness. This is a documented change from the proposal, not an object-storage scaling solution.
 
-Retrieval combines PostgreSQL full-text ranking with exact cosine search over 768-dimensional local embeddings. The current scoring is a simple weighted combination, not calibrated confidence or reciprocal-rank fusion. Retrieved chunks never cross page boundaries. Original page numbers remain attached. The model chooses schema-constrained short source IDs; the server maps them to authorized chunks and attaches original passages. Generation is buffered until its structure, source IDs and evidence validate; it has no tools or network access. This cannot prove semantic correctness: inspect important claims against the source.
+Retrieval combines PostgreSQL full-text ranking with exact cosine search over 768-dimensional local embeddings. The current scoring is a simple weighted combination, not calibrated confidence or reciprocal-rank fusion. Retrieved chunks never cross page boundaries and preserve baseline-sorted table row geometry. Original page numbers remain attached. The model chooses schema-constrained short source IDs (`S1..Sn`); the server streams response text over SSE while validating final structure, authorized source IDs, numeric terms, and verbatim quotes before persisting and attaching original passages. Generation has no tools or network access. This cannot prove semantic correctness: inspect important claims against the source.
+
+## Decisions, trade-offs, and what I chose not to build
+
+- **The one decision I'd defend hardest — document lifecycle correctness over retained conversation history:** Replacing or deleting a document removes old versions and clears stored chat history in a single PostgreSQL transaction, while `account_state.revision` locks mutations (`FOR UPDATE`) and re-checks before publishing any answer (`FOR SHARE`), aborting stale in-flight LLM responses if the corpus changed mid-generation. It sacrifices cross-version chat continuity, but directly guarantees users' core promises: no answers from obsolete versions and atomic removal on delete.
+- **Raw PDFs in PostgreSQL `bytea` + `FORCE ROW LEVEL SECURITY`:** Keeping raw PDF bytes, versions, chunks, `pgvector` embeddings, and chat sessions in one database transaction eliminates distributed orphan-cleanup bugs between S3, a vector DB, and Postgres. Tenant isolation is enforced by PostgreSQL (`virallens_app` role + transaction-local `app.owner_id`), not just application `WHERE` clauses. Trade-off: bounded local storage scale (large multi-tenant deployments would move blobs to object storage with a transactional outbox and deletion tombstones).
+- **Local-first Ollama default with optional global multi-provider switching:** Document storage and embeddings always stay local. Users can switch or pull Ollama models from the top bar, or opt into OpenAI, Anthropic, Gemini, OpenRouter, or any OpenAI-compatible server using per-tab browser keys (cleared on sign-out, never saved to the database) or optional `.env` variables.
+- **What I chose not to build in v1 (and why):**
+  - *OCR for scanned/image-only PDFs:* Adds heavy native dependencies and uncertain layout accuracy; unreadable pages are explicitly excluded and reported instead of silently misread.
+  - *Public SaaS auth & multi-org sharing:* Email verification, password recovery, account deletion, RBAC, and hardened OS sandboxes belong in a hosted-SaaS milestone, not a bounded local first release.
+  - *Cross-version chat history preservation:* Safely keeping old chats alongside new document versions requires fine-grained claim-to-chunk dependency tracking; clearing history prevents stale claims from masquerading as current truth.
+  - *Approximate vector indexes (HNSW/IVFFlat) & multi-worker queues:* Exact cosine search avoids recall surprises at local scale; scaling out requires proper operational architecture rather than premature complexity.
+
+## AI setup and mistakes caught
+
+See [`docs/ai-usage.md`](docs/ai-usage.md) for the exact prompts, agent constraints, framework guidance ([`apps/web/AGENTS.md`](apps/web/AGENTS.md)), and concrete AI mistakes caught during development (including a PDF.js API mismatch caught by `tsc`, a vulnerable PDF.js 5.x version caught by `npm audit`, live-model UUID citation false abstentions, and a grounding regression where 2-digit numbers were dropped by `claimTerms` and caught by unit tests).
 
 ## Quality checks
 
@@ -91,11 +106,11 @@ Integration tests automatically create/migrate a separate database whose name en
 - **Digital PDFs only, English first.** OCR, image-only scans and encrypted PDFs are not supported. Pages without enough text are excluded and visibly listed. Basic table rows preserve geometry, but complex multi-column layouts, merged cells and multi-page table headers can still be misread. The source preview explicitly asks users to verify numeric comparisons.
 - **No accuracy guarantee.** A valid quote can still fail to support a generated claim. Citation validation catches invented sources/quotes, not all reasoning errors. Prompt injection defenses are layered but not a proof of immunity.
 - **Local release, not public SaaS.** No email verification, password recovery, account deletion, organizational sharing, operator dashboard or production-grade abuse prevention is included. A parser subprocess has a memory/time/output bound and no secrets in its environment, but is not a hardened OS/network sandbox. Do not process hostile PDFs in a privileged host environment.
-- **Deletion is application-level.** Database rows become inaccessible immediately; old in-flight answers are rejected. PostgreSQL MVCC, WAL, host snapshots and manually created backups may retain physical bytes until their own retention/cleanup. This is not secure disk erasure. There are no external model-provider copies.
+- **Deletion is application-level.** Database rows become inaccessible immediately; old in-flight answers are rejected. PostgreSQL MVCC, WAL, host snapshots and manually created backups may retain physical bytes until their own retention/cleanup. This is not secure disk erasure. In default local Ollama mode, no external model-provider copies are created; opting into a cloud provider via the global AI switcher sends the question, recent context, and retrieved passages to that provider.
 - **CPU performance depends on hardware.** Generating can take a minute or more on CPU. Timeouts, per-account concurrency, bounded retries and explicit failure messages prevent unbounded requests; this is not a throughput-optimized service.
 - **No hidden fallback generation.** If Ollama fails, local AI mode reports an error. Users can explicitly choose matching passages. Embedding failures publish keyword-searchable content with an indexing warning rather than silently claiming semantic search.
 - **Small local scale.** PDF bytes in the database, exact vector search, in-memory API rate limits and a single worker are intentional initial choices. Scaling requires operational design, not just more replicas.
 
 See `docs/decisions.md`, `docs/ai-usage.md`, and `docs/demo.md` for decision rationale, AI assistance and the demo walkthrough. Actual verification results are recorded in `docs/verification.md`; unperformed quality gates remain identified there.
 
-Watch the [local AI demo](output/demo/virallens-local-ai.webm) or the [matching-passages and responsive-layout demo](output/demo/virallens-walkthrough.webm). Reproduction steps are in [docs/demo.md](docs/demo.md); verification evidence is in [docs/verification.md](docs/verification.md).
+Watch the narrated [full product demo (WebM)](output/demo/virallens-local-ai.webm), plus the supplementary [matching-passages and responsive-layout walkthrough](output/demo/virallens-walkthrough.webm). Reproduction steps are in [docs/demo.md](docs/demo.md); verification evidence is in [docs/verification.md](docs/verification.md).

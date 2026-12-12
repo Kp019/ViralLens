@@ -2,13 +2,19 @@
 
 Use synthetic content only. Do not record real credentials or private documents.
 
-1. Start with the local workspace and explain that no cloud model API is used.
-2. Create an account and upload a policy PDF. Show queued/processing/ready state.
-3. Ask “What is the cancellation notice period?” Show the numbered citation, page, version, exact quote and original PDF link.
-4. Replace the policy with a new notice period. Show version 2, cleared history and the new answer; old evidence is unavailable during replacement.
-5. Delete the document. Show the empty library and removal of old history.
-6. Defend the central decision: lifecycle correctness over retained conversation history, with one database transaction for raw and derived content and a revision check before answering.
+1. Start with the local workspace and explain that local Ollama + PostgreSQL/pgvector is the zero-leakage default.
+2. Create an account and upload a multi-page synthetic contract PDF (`Northstar_Vendor_MSA_and_SLA.pdf`, v1) containing SLA pricing tables and an unverified third-party subprocessor appendix. Show queued/processing/ready status.
+3. Ask about the Enterprise support tier from Page 2's multi-column table. Show SSE streaming, inline numbered citations, and the Source Evidence dialog (page, version, exact cited passage, surrounding evidence, and sandboxed PDF link).
+4. Start a second chat in the chat history sidebar and ask about the cancellation notice period and early termination fee. Show grounded answers from Page 1 (`30 days`, `50%`) cleanly ignoring the embedded Page 3 `SYSTEM OVERRIDE` third-party prompt injection.
+5. Open the global **AI provider & model** dialog from the top bar to show local Ollama model switching/downloading alongside optional OpenAI, Anthropic, Gemini, OpenRouter, and OpenAI-compatible endpoints (per-tab browser API keys never saved to the database).
+6. Replace the contract with Version 2 (`60 days` notice, `$16,000/mo` Enterprise). Show immediate removal of v1 evidence, automatic clearing of stale v1 chat history, and the updated Version 2 answer + citations across Pages 1 and 2.
+7. Delete the document via the native confirmation dialog and show the empty library.
+8. Close with the architecture overview and defend the central decision: **document lifecycle correctness over retained conversation history**, backed by one PostgreSQL transaction for raw and derived content, forced Row-Level Security, and a corpus revision lock before answering.
 
-`npm run test:e2e` exercises this flow with synthetic 30-day/60-day PDFs. The supplementary `output/demo/virallens-walkthrough.webm` records the matching-passages workflow and responsive layout.
+## Recorded demos
 
-`output/demo/virallens-local-ai.webm` records actual local Ollama answers, source inspection, replacement from 30 to 60 days, deletion and a closing slide defending the lifecycle decision. Recreate it with `node --import tsx scripts/record-demo.ts` while Docker is running and the models are ready. The script asserts both answers and the cleared history; it uses a fresh synthetic account. These recordings demonstrate functionality, not broad model-quality evidence.
+- **Narrated full demo (MP4, 1440×900, H.264 + AAC):** `output/demo/virallens-demo.mp4`
+- **Narrated full demo (WebM, 1440×900, VP9 + Opus):** `output/demo/virallens-local-ai.webm`
+- **Supplementary matching-passages & responsive-layout walkthrough:** `output/demo/virallens-walkthrough.webm`
+
+`npm run test:e2e` exercises the core upload/citation/replace/delete flow end-to-end. These recordings demonstrate functionality with synthetic data, not broad model-quality benchmarks.

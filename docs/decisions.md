@@ -17,11 +17,11 @@ This sacrifices retained chat history and increases database storage, but it dir
 - npm workspaces instead of pnpm: the supplied runtime already has npm; a committed lockfile pins the actual dependency graph.
 - Parameterized `pg` SQL and a versioned migration instead of Drizzle: explicit SQL makes role switching, RLS and locking visible, with fewer dependencies. The single initial migration is idempotent; future releases must use ordered migrations rather than editing deployed schema history.
 - Raw PDFs in `bytea` instead of filesystem blobs: bounded local volume and atomic deletion justify the trade-off.
-- Ollama instead of a hosted model provider: explicitly requested. The Docker runtime pins the verified Ollama 0.24.0 image by digest. Llama 3.2 3B and nomic embeddings offer a modest hardware footprint; factual quality must be evaluated locally.
+- Local Ollama is the default zero-leakage provider (pinned Ollama 0.24.0 image by digest, `llama3.2:3b` and `nomic-embed-text`). Users can also switch globally to OpenAI, Anthropic, Google Gemini, OpenRouter, or any OpenAI-compatible server via the top-bar AI settings dialog; browser-entered keys remain in tab session storage (cleared on sign-out) and are never written to PostgreSQL. Document storage and embeddings always stay local.
 - Weighted lexical/cosine scores instead of reciprocal-rank fusion: a small baseline, not a calibrated confidence score. Exact search avoids approximate index recall surprises for a small corpus.
 - Replacement removes the old version immediately; there is no “cancel replacement and restore old version.” A failed replacement must be retried or replaced. This avoids silently answering from known-obsolete content.
 - Native HTML dialogs instead of a component library. Browser tests verify Escape and focus restoration.
-- No streaming tokens in v1. Full responses are validated against current corpus state before delivery.
+- Streaming SSE delivery with server-side validation: response text streams incrementally over `text/event-stream` for responsiveness, while final structured JSON, authorized chunk IDs, numeric terms, and verbatim quotes are validated under a corpus revision read lock before committing and attaching clickable citations.
 
 ## Operational boundaries
 
