@@ -1649,7 +1649,7 @@ blockquote{color:#52644c}
 .account div>span{white-space:nowrap}
 
 /* Keep chat controls and composer in place while only the conversation scrolls. */
-@media (min-width: 801px) {
+@media (min-width: 901px) {
   .main:has(.chat-content) {
     height: 100vh;
     display: flex;
@@ -1696,7 +1696,7 @@ blockquote{color:#52644c}
   height: 0;
   display: none;
 }
-@media (max-width: 800px) {
+@media (max-width: 900px) {
   .workspace:has(.chat-content) {
     height: 100dvh;
     min-height: 0;
@@ -2258,14 +2258,14 @@ ol.answer-list {
     align-items: stretch;
   }
 }
-@media (max-width: 800px) {
+@media (max-width: 900px) {
   .chat-content {
     padding: 10px 16px 8px;
   }
 }
 
 /* Give document conversations more room on desktop while preserving mobile gutters. */
-@media (min-width: 801px) {
+@media (min-width: 901px) {
   .chat-content {
     max-width: 1440px;
   }
@@ -2382,7 +2382,7 @@ ol.answer-list {
 }
 .chat-content .page-heading { margin-bottom: 12px; }
 
-@media (max-width: 800px) {
+@media (max-width: 900px) {
   .topbar {
     grid-template-columns: auto minmax(0, 1fr);
     height: 64px;
@@ -2438,7 +2438,7 @@ ol.answer-list {
 }
 
 /* Persistent document and conversation history sidebar. */
-@media (min-width: 801px) {
+@media (min-width: 901px) {
   .workspace {
     display: block;
   }
@@ -2787,7 +2787,7 @@ h3 {
 }
 
 /* Mobile & narrow-tablet responsive chat experience */
-@media (max-width: 800px) {
+@media (max-width: 900px) {
   .workspace {
     display: block;
   }
